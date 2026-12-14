@@ -277,3 +277,26 @@ class Scanner51ArchitectureTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class Scanner51SignalHistoryTests(unittest.TestCase):
+    def test_manual_report_lists_all_past_signals_and_directional_percent(self):
+        old_time = 1_700_000_000_000
+        history = [
+            {"engine_id": 1, "symbol": "PF_BUY", "direction": "BUY",
+             "signal_time_ms": old_time, "signal_price": 100.0},
+            {"engine_id": 1, "symbol": "PF_SELL", "direction": "SELL",
+             "signal_time_ms": old_time + 60_000, "signal_price": 100.0},
+        ]
+        with patch.object(scanner, "ticker_price", return_value=110.0):
+            message = scanner.build_message([], {"daily_signal_history": history},
+                                            {"PF_BUY": {}, "PF_SELL": {}},
+                                            manual=True, all_history=True)
+        self.assertIn("سیگنال‌های گذشته", message)
+        self.assertIn("کل سیگنال‌های ثبت‌شده: 2", message)
+        self.assertIn("🟢 +10.00%", message)
+        self.assertIn("🔴 -10.00%", message)
+
+    def test_manual_heading_renamed_to_past_report(self):
+        self.assertIn("گزارش گذشته", scanner.report_heading("manual"))
+        self.assertNotIn("سیگنال‌های روزانه", scanner.report_heading("manual"))
