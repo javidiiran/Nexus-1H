@@ -1,0 +1,65 @@
+name: Scanner 5.1 Live Continuous Runner
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scanner.py", "scanner5_engine.py", "scanner5_display.py", "scanner5_continuous.py", "tests/**", ".github/workflows/scanner51-live.yml", ".github/workflows/scanner51-manager.yml", "requirements.txt"]
+concurrency:
+  group: scanner51-orchestrator
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+  issues: write
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile scanner.py scanner5_engine.py scanner5_display.py scanner5_continuous.py
+      - run: python -c "import scanner; import scanner5_engine; import scanner5_display; import scanner5_continuous; assert len(scanner5_engine.STAGES) == 3; assert not hasattr(scanner5_engine, '_btc_gate'); assert not hasattr(scanner5_engine, 'FINAL_WINDOW_MS')"
+      - run: python -m unittest discover -s tests -v
+      - name: Directional no-window smoke test
+        run: |
+          python - <<'PY'
+          import scanner5_engine as engine
+          assert engine.STAGES == ("macd_signal_slope_15m", "macd_signal_slope_5m", "macd_signal_slope_1m")
+          assert not hasattr(engine, "_btc_gate")
+          assert not hasattr(engine, "BTC_WINDOW_MS")
+          assert not hasattr(engine, "FINAL_WINDOW_MS")
+          assert engine._mixed_slope_pattern([0,1,0,1,0,1,0,1,0,1,2], "BUY")[0]
+          assert engine._mixed_slope_pattern([1,0,1,0,1,0,1,0,1,0,-1], "SELL")[0]
+          PY
+  scan:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: scanner51-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run Scanner 5.1 continuous session
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_ISSUE_NUMBER: "1"
+          PYTHONUNBUFFERED: "1"
+        run: python -u scanner5_continuous.py
