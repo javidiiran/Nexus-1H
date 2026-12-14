@@ -464,6 +464,32 @@ def _stage_record(result, name, passed, **details):
     }
 
 
+def _merge_directional_source_baskets(mover_ranked, adx_er_ranked, daily_movers):
+    """Merge source memberships into one symbol per direction, retaining origins."""
+    merged = {}
+    for source_name, rows in (
+        ("6H_MOVERS", mover_ranked or []),
+        ("6H_ADX_ER", adx_er_ranked or []),
+        ("24H_MOVERS", daily_movers or []),
+    ):
+        for row in rows:
+            if isinstance(row, dict):
+                symbol = str(row.get("symbol", "")).upper()
+                values = dict(row)
+            elif isinstance(row, (tuple, list)) and len(row) >= 3:
+                symbol = str(row[0]).upper()
+                values = dict(row[2]) if isinstance(row[2], dict) else {}
+            else:
+                continue
+            if not symbol:
+                continue
+            item = merged.setdefault(symbol, {"metrics": {}, "sources": []})
+            item["metrics"].update(values)
+            if source_name not in item["sources"]:
+                item["sources"].append(source_name)
+    return merged
+
+
 def _run_direction_cycle(state, tickers=None, shared_basket=None):
     """Merge the three independent source baskets into one unique directional basket, then scan it."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
@@ -551,28 +577,10 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             direction, cache.get("metrics", {}), excluded,
             state.get("basket_exclusions", {}),
         )
-    union = {}
-    for symbol, change, values in mover_ranked:
-        union[symbol] = {
-            "metrics": values,
-            "sources": ["6H_MOVERS"],
-        }
-    for symbol, score, values in adx_er_ranked:
-        if symbol in union:
-            union[symbol]["sources"].append("6H_ADX_ER")
-        else:
-            union[symbol] = {
-                "metrics": values,
-                "sources": ["6H_ADX_ER"],
-            }
-    for symbol, change, values in prepared.get("daily_movers", []) if isinstance(prepared, dict) else []:
-        if symbol in union:
-            union[symbol]["sources"].append("24H_MOVERS")
-        else:
-            union[symbol] = {
-                "metrics": values,
-                "sources": ["24H_MOVERS"],
-            }
+    daily_ranked = prepared.get("daily_movers", []) if isinstance(prepared, dict) else []
+    union = _merge_directional_source_baskets(
+        mover_ranked, adx_er_ranked, daily_ranked
+    )
 
     basket_now_ms = int(time.time() * 1000)
     entries_by_direction = state.get("basket_entries_by_direction", {})
