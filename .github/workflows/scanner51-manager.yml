@@ -159,11 +159,18 @@ jobs:
               [ -n "$run_id" ] || continue
               echo "Cancelling older duplicate Scanner 5.1 run $run_id ($row)"
               gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
+              cancelled_status="unknown"
               for attempt in $(seq 1 30); do
-                status="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.status' 2>/dev/null || echo unknown)"
-                [ "$status" = "completed" ] && break
+                cancelled_status="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.status' 2>/dev/null || echo unknown)"
+                [ "$cancelled_status" = "completed" ] && break
                 sleep 2
               done
+              if [ "$cancelled_status" = "completed" ]; then
+                echo "Deleting superseded older Scanner 5.1 run record $run_id"
+                gh api --method DELETE "repos/$repo/actions/runs/$run_id" || echo "Could not delete superseded run $run_id"
+              else
+                echo "Older run $run_id has not completed cancellation yet; next guardian pass will retry."
+              fi
             done
           fi
 
