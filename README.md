@@ -9,7 +9,7 @@ Single-engine, continuous Kraken Futures scanner. No orders are ever placed.
 - No BTC crossover, BTC initial condition, scan window, cross window, deadline or expiry.
 - Sequential filters: 15m standard MACD signal-line slope → 5m standard MACD mixed-slope check once per unique directional membership with persisted result → 1m standard MACD mixed-slope check polled continuously without a deadline.
 - Only passing members of a stage enter the next stage.
-- All three source baskets must be complete before either directional scan begins. Failed market-data fetches are retried; incomplete source baskets are not published as ready.
+- Each source basket uses available valid data. A coin with missing/invalid data is excluded for that cycle; other coins and the opposite direction continue. Short baskets are reported, not used to block scanning. Failed symbols are retried after cooldown.
 - 24h data is never used as a fallback for the 6h movers basket.
 - SMC is not a gate and cannot approve or reject a signal.
 - Every signal shows all source baskets it belongs to in that direction.
