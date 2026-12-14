@@ -12,7 +12,7 @@ Single-engine, continuous Kraken Futures scanner. No orders are ever placed.
 - Each source basket uses available valid data. A coin with missing/invalid data is excluded for that cycle; other coins and the opposite direction continue. Short baskets are reported, not used to block scanning. Failed symbols are retried after cooldown.
 - 24h data is never used as a fallback for the 6h movers basket.
 - SMC is not a gate and cannot approve or reject a signal.
-- Every signal shows all source baskets it belongs to in that direction.\n- Every automatic, pending and manual signal display includes informational (non-gating) 4h Overall Technical Rating for the signal asset and BTC, with alignment relative to the signal direction, plus the latest active internal/swing SMC order block for that asset on 15m (direction, zone bounds and creation time). Missing display data is shown as N/A and never blocks or rejects a signal.
+- Every signal shows all source baskets it belongs to in that direction.\n- Every automatic, pending and manual signal display includes informational (non-gating) 4h Overall Technical Rating for the signal asset and BTC, with alignment relative to the signal direction, plus the latest formed internal/swing SMC order block for that asset on 15m (direction, zone bounds, creation time and whether it remains active). Missing display data is shown as N/A and never blocks or rejects a signal.
 - Automatic, manual and 23:50 Tehran aggregate reports, Telegram controls, basket removal controls, charts, report archives and Guardian continuity manager are retained.
 - Futures-only; no order placement. Independent state namespace: scanner51_v1.
 
