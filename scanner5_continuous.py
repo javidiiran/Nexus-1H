@@ -428,14 +428,8 @@ class TelegramControl:
             return
         self.thread=threading.Thread(target=self.loop,daemon=True)
         self.thread.start()
-        for attempt in range(5):
-            try:
-                self.panel()
-                return
-            except Exception as exc:
-                LOG.warning("Control panel delivery attempt %d/5 failed: %s",attempt+1,exc)
-                if attempt<4:time.sleep(5)
-        LOG.error("Scanner 5 control panel could not be delivered after five attempts")
+        # The workflow publishes the control panel before this process starts.
+        # Keep this method focused on polling callbacks to avoid duplicate panels.
 
 
 def daily_report_sent(day):
