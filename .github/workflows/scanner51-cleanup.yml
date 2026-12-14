@@ -23,7 +23,8 @@ jobs:
           current="$GITHUB_RUN_ID"
           echo "Cleanup run is $current"
           mapfile -t runs < <(
-            gh api --paginate "repos/$repo/actions/runs?per_page=100" --jq '.workflow_runs[] | select((.id|tostring) != env.CURRENT_RUN) | [.id,.status,.name] | @tsv' CURRENT_RUN="$current"
+            gh api --paginate "repos/$repo/actions/runs?per_page=100" --jq '.workflow_runs[] | [.id,.status,.name] | @tsv' |
+              awk -F '\t' -v current="$current" '$1 != current'
           )
           for row in "${runs[@]}"; do
             id="$(cut -f1 <<< "$row")"
