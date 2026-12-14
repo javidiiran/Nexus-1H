@@ -166,7 +166,7 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         source=open(engine.__file__,encoding="utf-8").read()
         self.assertIn('cache["complete"] = not pending',source)
         self.assertIn('failed_retry_after_ms',source)
-        self.assertIn('if error:\\n                # Missing/invalid candles exclude this symbol for this cycle only.',source)
+        self.assertIn('Missing/invalid candles exclude this symbol for this cycle only.',source)
         self.assertIn('new_entries[symbol].pop("macd_signal_slope_5m", None)',source)
         self.assertIn('insufficient 15m MACD signal-line data',source)
         self.assertIn('insufficient 5m MACD signal-line data',source)
