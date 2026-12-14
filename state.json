@@ -1490,9 +1490,9 @@
         "FF_XBTUSD_261218"
       ],
       "complete": false,
-      "last_batch_at_ms": 1797237184668,
+      "last_batch_at_ms": 1797237201070,
       "last_batch_errors": 0,
-      "failed_retry_after_ms": 1797237244668
+      "failed_retry_after_ms": 1797237261070
     },
     "directional_baskets_incomplete": [
       "six_hour_cache pending=0 failed=8"
