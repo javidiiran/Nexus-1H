@@ -1674,7 +1674,7 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
                 f"قیمت صدور {fmt_price(item.get('signal_price'))}"
             )
             lines.extend(report_indicator_lines(symbol))
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def next_auto_report_number(now=None):
     """Daily Tehran-local sequence shared by all automatic Scanner 5 reports."""
