@@ -183,6 +183,7 @@ class TelegramControl:
     def panel(self):
         keyboard={"inline_keyboard":[
             [{"text":"▶ START SCANNER 5.1","callback_data":"s5_start"},{"text":"■ STOP SCANNER 5.1","callback_data":"s5_stop"}],
+            [{"text":"🔄 REFRESH — CLEAN ALL ACTIONS & RESTART","callback_data":"s5_refresh"}],
             [{"text":"📋 MANUAL REPORT","callback_data":"s5_manual:1"}],
             [{"text":"📚 SHOW BUY + SELL DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
@@ -277,6 +278,22 @@ class TelegramControl:
             write_control({"scan_enabled":False})
             self.state_dirty.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"دستور توقف Scanner 5.1 اعمال شد؛ چرخه اسکن متوقف می‌شود."})
+        elif action=="s5_refresh":
+            token=os.getenv("GH_TOKEN","").strip()
+            repository=os.getenv("GITHUB_REPOSITORY","").strip()
+            if not token or not repository:
+                self.api("sendMessage",{"chat_id":self.chat,
+                    "text":"❌ رفرش پاک‌سازی اجرا نشد: دسترسی GitHub Actions در این اجرای اسکنر موجود نیست."})
+            else:
+                response=requests.post(
+                    f"https://api.github.com/repos/{repository}/dispatches",
+                    headers={"Authorization":f"Bearer {token}","Accept":"application/vnd.github+json",
+                             "X-GitHub-Api-Version":"2022-11-28"},
+                    json={"event_type":"scanner51_refresh"},
+                    timeout=30)
+                response.raise_for_status()
+                self.api("sendMessage",{"chat_id":self.chat,
+                    "text":"🔄 درخواست رفرش به نگهبان رسید. نگهبان اجراهای قدیمی و صف‌شده را لغو و سوابق اجرای آن‌ها را پاک می‌کند؛ سپس فقط یک اجرای تازه Scanner 5.1 را شروع می‌کند. گزارش‌ها و داده‌های اسکن حفظ می‌شوند."})
         elif action=="s5_manual:1":
             self.manual_requests.put(1)
             self.manual.set()
