@@ -616,6 +616,9 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             ("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er"),
             ("24H_MOVERS", "daily_movers"),
         ):
+            rows = side.get(rows_name, [])
+            if not isinstance(rows, list) or len(rows) != basket_size:
+                return False
             source_map = scoped.get(source_name, {})
             source_excluded = {
                 str(x).upper() for x in (
@@ -623,7 +626,6 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 )
             }
             blocked = excluded_global | source_excluded
-            rows = side.get(rows_name, [])
             if any(
                 str(row.get("symbol", "")).upper() in blocked
                 for row in rows if isinstance(row, dict)
@@ -735,7 +737,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             for direction in ("BUY", "SELL")
         }
         # All three sources in both directions must be complete before either
-        # BTC window is evaluated and either engine starts scanning.
+        # directional scan is evaluated and either engine starts scanning.
         incomplete = []
         for direction in ("BUY", "SELL"):
             for source in ("movers", "adx_er", "daily_movers"):
@@ -1540,89 +1542,139 @@ def report_heading(report_type, engine_id=1, report_number=None):
     return "گزارش | Scanner 5.1"
 
 
-def shared_basket_counts(state):
-    """Count the shared BUY/SELL baskets independently of the BTC scan gate."""
-    shared = state.get("shared_directional_baskets")
-    if not isinstance(shared, dict) or not shared:
-        lines.append("موتور واحد، پیوسته و بدون پنجره زمانی؛ هر عضویت سبد فقط در جهت خودش بررسی می‌شود.")
-        lines.extend(["",f"━━ سیگنال‌های روزانه Scanner 5.1 ━━"])
-        today=datetime.now(REPORT_TZ).date()
-        items=[]
-        for item in state.get("daily_signal_history",[]):
+def build_message(signals, state, tickers, manual=False, basket=None, engine_id=1, status_report=False):
+    """Build automatic signal, manual history, and direction-separated engine status reports."""
+    state = state if isinstance(state, dict) else {}
+    tickers = tickers if isinstance(tickers, dict) else {}
+    signals = signals if isinstance(signals, list) else []
+    lines = [
+        "موتور واحد Scanner 5.1 | اسکن پیوسته و بدون پنجره زمانی",
+        "سه سبد اولیه مستقل → دو سبد نهایی BUY و SELL",
+        "BUY فقط در جهت BUY و SELL فقط در جهت SELL بررسی می‌شود.",
+    ]
+    filter_report = state.get("last_filter_report", {})
+    if not isinstance(filter_report, dict):
+        filter_report = {}
+    source_sides = state.get("shared_directional_baskets", {})
+    source_sides = source_sides if isinstance(source_sides, dict) else {}
+    scan_sides = state.get("directional_scan_baskets", {})
+    scan_sides = scan_sides if isinstance(scan_sides, dict) else {}
+
+    if manual or status_report:
+        lines.extend(["", "━━ عملکرد موتور به تفکیک جهت ━━"])
+        stage_labels = (
+            ("macd_signal_slope_15m", "فیلتر اول | MACD پانزده‌دقیقه‌ای"),
+            ("macd_signal_slope_5m", "فیلتر دوم | MACD پنج‌دقیقه‌ای"),
+            ("macd_signal_slope_1m", "فیلتر سوم | MACD یک‌دقیقه‌ای"),
+        )
+        direction_reports = filter_report.get("directions", {})
+        direction_reports = direction_reports if isinstance(direction_reports, dict) else {}
+        for direction in ("BUY", "SELL"):
+            icon = "🟢" if direction == "BUY" else "🔴"
+            source_side = source_sides.get(direction, {})
+            source_side = source_side if isinstance(source_side, dict) else {}
+            final_members = scan_sides.get(direction, [])
+            final_members = final_members if isinstance(final_members, list) else []
+            lines.extend([
+                "",
+                f"━━ موتور {direction} {icon} ━━",
+                f"ورودی فیلتر اول = کل سبد نهایی {direction}: {len(final_members)} ارز",
+                "منشأها: "
+                + " | ".join(
+                    f"{label} {len(source_side.get(key, []) or [])}"
+                    for label, key in (
+                        ("6H_MOVERS", "movers"),
+                        ("6H_ADX_ER", "adx_er"),
+                        ("24H_MOVERS", "daily_movers"),
+                    )
+                ),
+            ])
+            direction_report = direction_reports.get(direction, {})
+            direction_report = direction_report if isinstance(direction_report, dict) else {}
+            funnel = direction_report.get("funnel", {})
+            funnel = funnel if isinstance(funnel, dict) else {}
+            for key, label in stage_labels:
+                row = funnel.get(key, {})
+                row = row if isinstance(row, dict) else {}
+                entered = int(row.get("entered", 0) or 0)
+                passed = int(row.get("passed", 0) or 0)
+                rejected = int(row.get("rejected", 0) or 0)
+                lines.append(
+                    f"{label} | ورودی ⚫ {entered} | عبوری 🟢 {passed} | ردشده 🔴 {rejected}"
+                )
+            lines.append(
+                "صحت زنجیره فیلترها: "
+                + ("🟢 معتبر" if direction_report.get("chain_valid") else "🔴 نامعتبر/ناقص")
+            )
+        if not direction_reports:
+            lines.append("هنوز گزارش تفکیکی دو جهت از چرخه کامل موتور ثبت نشده است.")
+
+    if manual:
+        lines.extend(["", "━━ سیگنال‌های امروز به وقت تهران ━━"])
+        today = datetime.now(REPORT_TZ).date()
+        items = []
+        history = state.get("daily_signal_history", [])
+        for item in history if isinstance(history, list) else []:
+            if not isinstance(item, dict):
+                continue
             try:
-                if int(item.get("engine_id",1)) != int(engine_id):
+                if int(item.get("engine_id", 1) or 1) != int(engine_id):
                     continue
-                dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
-                if dt.date()==today:items.append((dt,item))
+                dt = datetime.fromtimestamp(
+                    int(item["signal_time_ms"]) / 1000, tz=timezone.utc
+                ).astimezone(REPORT_TZ)
+                if dt.date() == today:
+                    items.append((dt, item))
             except Exception:
                 continue
-        items.sort(key=lambda pair:pair[0])
+        items.sort(key=lambda pair: pair[0])
         lines.append(f"تعداد سیگنال‌های امروز: {len(items)}")
         if not items:
             lines.append("امروز هنوز سیگنالی ثبت نشده است.")
-        for dt,item in items:
-            symbol=item.get("symbol","N/A")
-            direction=item.get("direction","")
+        for dt, item in items:
+            symbol = str(item.get("symbol", "N/A")).upper()
+            direction = str(item.get("direction", ""))
             try:
-                current=ticker_price(tickers.get(symbol,{}))
-                entry=float(item["signal_price"])
-                if current is None or entry<=0:
-                    movement=None;mark="⚪"
+                current = ticker_price(tickers.get(symbol, {}))
+                entry = float(item["signal_price"])
+                if current is None or entry <= 0:
+                    movement, mark = None, "⚪"
                 else:
-                    movement=(current-entry)/entry*100*(1 if direction=="BUY" else -1)
-                    mark="🟢" if movement>0 else "🔴" if movement<0 else "⚪"
+                    movement = (current-entry)/entry*100*(1 if direction == "BUY" else -1)
+                    mark = "🟢" if movement > 0 else "🔴" if movement < 0 else "⚪"
             except Exception:
-                current=None;movement=None;mark="⚪"
-            metrics=market_metrics_text(symbol,tickers.get(symbol,{}))
-            movement_text=fmt_change(movement) if movement is not None else "N/A"
-            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            ratings=item.get("technical_rating_4h_at_signal",{})
-            if not isinstance(ratings,dict): ratings={}
-            rating_icons={"BUY":"🟢","SELL":"🔴","NEUTRAL":"⚪","N/A":"⚪"}
-            rating_text=(f"TR 4H ارز {rating_icons.get(ratings.get('asset','N/A'),'⚪')} {ratings.get('asset','N/A')} | "
-                         f"BTC {rating_icons.get(ratings.get('btc','N/A'),'⚪')} {ratings.get('btc','N/A')}")
+                current, movement, mark = None, None, "⚪"
+            metrics = market_metrics_text(symbol, tickers.get(symbol, {}))
+            movement_text = fmt_change(movement) if movement is not None else "N/A"
+            direction_icon = "🟢" if direction == "BUY" else "🔴" if direction == "SELL" else "⚪"
+            ratings = item.get("technical_rating_4h_at_signal", {})
+            ratings = ratings if isinstance(ratings, dict) else {}
+            rating_icons = {"BUY": "🟢", "SELL": "🔴", "NEUTRAL": "⚪", "N/A": "⚪"}
+            rating_text = (
+                f"TR 4H ارز {rating_icons.get(ratings.get('asset', 'N/A'), '⚪')} {ratings.get('asset', 'N/A')} | "
+                f"BTC {rating_icons.get(ratings.get('btc', 'N/A'), '⚪')} {ratings.get('btc', 'N/A')}"
+            )
             source_text = basket_sources_text(item.get("basket_sources", []))
             lines.append(
-                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | {metrics} | {rating_text} | "
-                f"قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
+                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | "
+                f"{metrics} | {rating_text} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
                 f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}"
             )
-        # The final section of the manual report is always the last completed
-        # scan's sequential filter funnel and per-stage rejections.
-        lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
-        fr=engine_report or state.get("last_filter_report")
-        if isinstance(fr,dict) and str(fr.get("report_version","")).startswith("scanner51-three-stage-v1"):
-            funnel=fr.get("funnel")
-            labels=(
-                ("macd_signal_slope_15m","شیب خط سیگنال MACD پانزده‌دقیقه‌ای"),
-                ("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ شیب مختلط"),
-                ("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ شیب مختلط"),
-            )
-            if isinstance(funnel,dict):
-                for key,label in labels:
-                    row=funnel.get(key,{})
-                    entered=int(row.get("entered",0) or 0)
-                    rejected=int(row.get("rejected",0) or 0)
-                    passed=int(row.get("passed",0) or 0)
-                    lines.append(
-                        f"{label} | ورودی ⚫ {entered} | ردشده 🔴 {rejected} | خروجی 🟢 {passed}"
-                    )
-            else:
-                lines.append("جزئیات زنجیره فیلترها در state این چرخه موجود نیست.")
-        else:
-            lines.append("گزارش زنجیره‌ای معتبر برای آخرین چرخه موجود نیست.")
     else:
-        lines.extend(["","━━ NEW SIGNALS ━━"])
+        lines.extend(["", "━━ سیگنال‌های تأییدشده این چرخه ━━"])
         if not signals:
-            lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
+            lines.append("در این چرخه سیگنال تأییدشده جدیدی وجود ندارد.")
         for item in signals:
-            symbol=item.get("symbol","N/A")
-            direction=item.get("direction","")
-            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
+            symbol = str(item.get("symbol", "N/A")).upper()
+            direction = str(item.get("direction", ""))
+            direction_icon = "🟢" if direction == "BUY" else "🔴" if direction == "SELL" else "⚪"
             source_text = basket_sources_text(item.get("basket_sources", []))
-            lines.append(f"🔵 {symbol} {direction_icon} {direction} | سبد: {source_text} | قیمت صدور {fmt_price(item.get('signal_price'))}")
+            lines.append(
+                f"🔵 {symbol} {direction_icon} {direction} | سبد: {source_text} | "
+                f"قیمت صدور {fmt_price(item.get('signal_price'))}"
+            )
             lines.extend(report_indicator_lines(symbol))
-    return "\n".join(lines)
+    return "\\n".join(lines)
 
 def next_auto_report_number(now=None):
     """Daily Tehran-local sequence shared by all automatic Scanner 5 reports."""
@@ -2131,7 +2183,10 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             except Exception as exc:
                 LOG.warning("Charts unavailable for engine %s; text report continues: %s",engine_id,exc)
             report_number=next_auto_report_number()
-            report_text=build_message(signals,engine_state,tickers,False,result.get("basket",[]),engine_id=engine_id)
+            report_text=build_message(
+                signals, engine_state, tickers, False, result.get("basket", []),
+                engine_id=engine_id, status_report=status_report,
+            )
             report_text=report_heading("automatic",engine_id,report_number)+"\n"+report_text
             (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
             metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
