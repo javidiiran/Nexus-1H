@@ -76,7 +76,7 @@ def _smc_pine_pivot_levels(candles: list[Candle], length: int):
         out_high[0]=None; out_low[0]=None
     return out_high,out_low
 
-def _smc_build_order_blocks(candles: list[Candle], length=SMC_INTERNAL_LENGTH, kind="internal", return_latest=False, return_all_active=False):
+def _smc_build_order_blocks(candles: list[Candle], length=SMC_INTERNAL_LENGTH, kind="internal", return_latest=False, return_all_active=False, return_latest_formed=False):
     """Port Scanner 10.3 LuxAlgo structure gating, OB extraction and mitigation."""
     n=len(candles)
     if n < max(SMC_OB_ATR_LENGTH,length)+2:
@@ -136,9 +136,12 @@ def _smc_build_order_blocks(candles: list[Candle], length=SMC_INTERNAL_LENGTH, k
             invalid=(ob.bias==-1 and candles[i].high>ob.bar_high) or (ob.bias==1 and candles[i].low<ob.bar_low)
             if not invalid: survivors.append(ob)
         active=survivors
+    if return_latest_formed:
+        # Informational signal context needs the newest created block even if
+        # a later candle has already mitigated it; report its active state too.
+        return [(kind,latest_created)] if latest_created is not None else []
     if return_latest:
-        # A newly created block can be mitigated by a later closed candle.
-        # Return the newest surviving/active block, not that stale creation.
+        # Active-only mode remains available for chart/display consumers.
         latest_active=max(active,key=lambda ob:ob.created_index,default=None)
         return [(kind,latest_active)] if latest_active is not None else []
     if return_all_active:
