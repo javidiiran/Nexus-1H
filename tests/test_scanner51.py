@@ -45,19 +45,17 @@ class Scanner51ArchitectureTests(unittest.TestCase):
                          [("PF_BOTH","BUY"),("PF_BOTH","SELL")])
 
     def test_same_direction_source_duplicates_are_one_scan_membership(self):
-        # Duplicate entries across the three initial source lists merge once
-        # in BUY, with all source labels retained by the single membership.
-        shared={"basket_snapshot_at_ms":1,"directional_baskets":{
-            "BUY":{"movers":[("PF_DUP",5.0,{"six_hour_change":5.0,"score":4.0})],
-                   "adx_er":[("PF_DUP",4.0,{"six_hour_change":5.0,"score":4.0})],
-                   "daily_movers":[("PF_DUP",2.0,{"daily_change":2.0})]},
-            "SELL":{"movers":[],"adx_er":[],"daily_movers":[]}},
-            "six_hour_universe_cache":{"complete":True,"metrics":{},"failed":[]},"basket_refresh_done":True}
-        with patch.object(engine,"_run_direction_cycle") as call:
-            engine.run_engine_cycle({}, {}, shared)
-        buy_state=call.call_args_list[0].args[0]
-        self.assertEqual(len(buy_state.get("last_basket", [])),1)
-        self.assertEqual(buy_state["last_basket"][0]["symbol"],"PF_DUP")
+        # Duplicate entries across all three initial baskets become one
+        # directional membership, while all three source labels survive.
+        merged=engine._merge_directional_source_baskets(
+            [("PF_DUP",5.0,{"six_hour_change":5.0,"score":4.0})],
+            [("PF_DUP",4.0,{"six_hour_change":5.0,"score":4.0})],
+            [("PF_DUP",2.0,{"daily_change":2.0})],
+        )
+        self.assertEqual(list(merged),["PF_DUP"])
+        self.assertEqual(set(merged["PF_DUP"]["sources"]),
+                         {"6H_MOVERS","6H_ADX_ER","24H_MOVERS"})
+        self.assertEqual(merged["PF_DUP"]["metrics"]["daily_change"],2.0)
 
     def test_failed_universe_fetch_is_not_marked_complete(self):
         source=open(engine.__file__,encoding="utf-8").read()
