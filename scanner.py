@@ -2052,16 +2052,26 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                         todays_signals.append(item)
                 except Exception:
                     continue
+            report_symbols=list(dict.fromkeys(["PF_XBTUSD","PF_XAUTUSD"]+[x.get("symbol") for x in todays_signals if x.get("symbol")]))
             metadata={"cycle_id":cycle_id,"report_type":report_type,"engine_id":selected_engine,
                       "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
-                      "symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),
+                      "symbols":report_symbols,"signal_count":len(todays_signals),
                       "signals":todays_signals}
             (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
             update_daily_package(archive_dir,cycle_id,report_type,metadata,engine_state)
+            # Always deliver the full report text first; signal charts are supplemental.
             delivered=send_text(report_text)
             all_delivered=all_delivered and delivered
             if not delivered:
-                LOG.error("%s report delivery failed for engine %s",report_type,selected_engine)
+                if todays_signals:
+                    engine_state["pending_signal_report"]=todays_signals
+                LOG.error("%s report delivery failed for engine %s; charts deferred",report_type,selected_engine)
+            else:
+                try:
+                    from scanner5_display import send_signal_charts
+                    send_signal_charts(report_symbols,todays_signals,archive_dir=str(archive_dir))
+                except Exception as exc:
+                    LOG.warning("%s report charts unavailable; text report was already delivered: %s",report_type,exc)
         state["engines"] = engines
         save_state(state)
         return 0 if all_delivered else 1
@@ -2079,6 +2089,12 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 LOG.error("Pending signal report delivery failed for engine %s; retaining it and continuing market scan", engine_id)
             else:
                 engine_state.pop("pending_signal_report", None)
+                try:
+                    from scanner5_display import send_signal_charts
+                    retry_symbols=list(dict.fromkeys(["PF_XBTUSD","PF_XAUTUSD"]+[x.get("symbol") for x in pending if isinstance(x,dict) and x.get("symbol")]))
+                    send_signal_charts(retry_symbols,pending)
+                except Exception as exc:
+                    LOG.warning("Pending report text was delivered but charts remain unavailable: %s",exc)
 
     import scanner5_engine as engine_module_1
     from scanner5_engine import run_engine_cycle as run_engine_cycle_1, ENGINE_VERSION as ENGINE_VERSION_1
