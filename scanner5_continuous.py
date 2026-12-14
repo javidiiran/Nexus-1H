@@ -198,7 +198,7 @@ class TelegramControl:
             engines = state.get("engines", {})
             if not isinstance(engines, dict):
                 engines = {}
-            for engine_id in ("1",)
+            for engine_id in ("1",):
                 engine_state = engines.get(engine_id, {})
                 if not isinstance(engine_state, dict):
                     engine_state = {}
