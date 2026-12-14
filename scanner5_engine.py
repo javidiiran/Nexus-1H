@@ -650,6 +650,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         try:
             candles = sc.fetch_candles(symbol, "15m")
             signal_line = _macd_signal_line_12_26_9(candles)
+            if len(signal_line) < 2:
+                raise ValueError("insufficient 15m MACD signal-line data")
             slope_direction = _latest_slope_direction(signal_line)
             passed = slope_direction == expected_slope
             recent_values = signal_line[-3:] if len(signal_line) >= 3 else signal_line[:]
@@ -694,6 +696,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
                 candles = sc.fetch_candles(symbol, "5m")
                 line = _macd_signal_line_12_26_9(candles)
                 pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
+                if int(pattern_details.get("available_signal_line_values", 0) or 0) < 11:
+                    raise ValueError("insufficient 5m MACD signal-line data")
                 slopes = pattern_details.get("slopes_last_10_candles", [])
                 recent_values = pattern_details.get("signal_line_values", [])
             except Exception as exc:
@@ -758,6 +762,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             candles = sc.fetch_candles(symbol, "1m")
             line = _macd_signal_line_12_26_9(candles)
             pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
+            if int(pattern_details.get("available_signal_line_values", 0) or 0) < 11:
+                raise ValueError("insufficient 1m MACD signal-line data")
             slopes = pattern_details.get("slopes_last_10_candles", [])
             recent_values = pattern_details.get("signal_line_values", [])
         except Exception as exc:
