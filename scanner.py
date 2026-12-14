@@ -967,18 +967,28 @@ def latest_confirmed_smc_box(candles_15m):
     )
     boxes=[]
     boxes.extend(_smc_build_order_blocks(
-        candles_15m, SMC_INTERNAL_LENGTH, "internal", return_latest=True))
+        candles_15m, SMC_INTERNAL_LENGTH, "internal", return_latest_formed=True))
     boxes.extend(_smc_build_order_blocks(
-        candles_15m, SMC_SWING_LENGTH, "swing", return_latest=True))
+        candles_15m, SMC_SWING_LENGTH, "swing", return_latest_formed=True))
     confirmed=[(kind,ob) for kind,ob in boxes
                if 0<=ob.created_index<len(candles_15m)]
     if not confirmed:
         return None
     kind,ob=max(confirmed,key=lambda pair:pair[1].created_index)
+    active_boxes=_smc_build_order_blocks(
+        candles_15m,
+        SMC_INTERNAL_LENGTH if kind=="internal" else SMC_SWING_LENGTH,
+        kind,return_all_active=True
+    )
+    is_active=any(active_ob is ob or (
+        active_ob.created_index==ob.created_index
+        and active_ob.bias==ob.bias
+    ) for _,active_ob in active_boxes)
     return {"bias":int(ob.bias),"kind":kind,
             "created_time":int(candles_15m[ob.created_index].time),
             "low":float(min(ob.bar_high,ob.bar_low)),
-            "high":float(max(ob.bar_high,ob.bar_low))}
+            "high":float(max(ob.bar_high,ob.bar_low)),
+            "active":is_active}
 
 
 def signal_smc_box_15m(symbol, signal_time_ms):
@@ -1037,10 +1047,11 @@ def signal_extra_display_lines(item):
             .astimezone(REPORT_TZ).strftime("%Y-%m-%d %H:%M")
             if created>0 else "N/A"
         )
+        active_text="فعال" if box.get("active",True) else "شکسته/غیرفعال"
         box_line=(
-            f"   آخرین باکس SMC ارز در 15m: {kind} {box_icon} {box_direction} | "
-            f"کف {fmt_price(box.get('low'))} | سقف {fmt_price(box.get('high'))} | "
-            f"زمان تشکیل {created_text} تهران"
+            f"   آخرین باکس تشکیل‌شده SMC ارز در 15m: {kind} {box_icon} {box_direction} "
+            f"| وضعیت {active_text} | کف {fmt_price(box.get('low'))} | "
+            f"سقف {fmt_price(box.get('high'))} | زمان تشکیل {created_text} تهران"
         )
     return [rating_line,box_line]
 
