@@ -27,7 +27,7 @@ permissions:
 
 concurrency:
   group: scanner51-manager
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   manage:
@@ -165,11 +165,20 @@ jobs:
                 [ "$cancelled_status" = "completed" ] && break
                 sleep 2
               done
+              if [ "$cancelled_status" != "completed" ]; then
+                echo "Normal cancellation did not finish for $run_id; escalating to force-cancel."
+                gh api --method POST "repos/$repo/actions/runs/$run_id/force-cancel" || true
+                for attempt in $(seq 1 30); do
+                  cancelled_status="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.status' 2>/dev/null || echo unknown)"
+                  [ "$cancelled_status" = "completed" ] && break
+                  sleep 2
+                done
+              fi
               if [ "$cancelled_status" = "completed" ]; then
                 echo "Deleting superseded older Scanner 5.1 run record $run_id"
                 gh api --method DELETE "repos/$repo/actions/runs/$run_id" || echo "Could not delete superseded run $run_id"
               else
-                echo "Older run $run_id has not completed cancellation yet; next guardian pass will retry."
+                echo "Older run $run_id remains active after force-cancel; next guardian pass will retry."
               fi
             done
           fi
