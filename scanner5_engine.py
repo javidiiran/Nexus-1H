@@ -165,6 +165,18 @@ def _refresh_six_hour_universe(state, excluded):
         pending = [symbol for symbol in cache.setdefault("pending", []) if symbol in active]
         cache["pending"] = pending
         queued = set(pending)
+        failed_retry_after_ms = int(cache.get("failed_retry_after_ms", 0) or 0)
+        if cache["failed"] and now_ms >= failed_retry_after_ms:
+            retry_symbols = [symbol for symbol in cache["failed"]
+                             if symbol not in metrics and symbol not in queued]
+            pending.extend(retry_symbols)
+            queued.update(retry_symbols)
+            for symbol in retry_symbols:
+                attempts = cache.setdefault("attempts", {})
+                attempts[symbol] = 0
+            cache["failed"] = [symbol for symbol in cache["failed"]
+                               if symbol not in retry_symbols]
+            cache["failed_retry_after_ms"] = now_ms + 60_000
         for symbol in universe:
             if symbol not in metrics and symbol not in queued and symbol not in cache.get("failed", []):
                 pending.append(symbol)
@@ -196,16 +208,21 @@ def _refresh_six_hour_universe(state, excluded):
                 failed.append(symbol)
                 sc.LOG.warning("Six-hour ranking data unavailable for %s after %d attempts: %s",
                                symbol, count, exc)
-    cache["complete"] = not pending
+    cache["failed"] = sorted(set(failed))
+    cache["complete"] = not pending and not cache["failed"]
+    if cache["failed"] and not pending:
+        cache["failed_retry_after_ms"] = max(
+            int(cache.get("failed_retry_after_ms", 0) or 0),
+            now_ms + 60_000,
+        )
     cache["last_batch_at_ms"] = now_ms
     cache["last_batch_errors"] = errors
-    cache["failed"] = sorted(set(failed))
     state["six_hour_universe_cache"] = cache
     return cache
 
 
 def _select_allowed_baskets(direction, metrics, excluded, basket_exclusions=None):
-    """Select the top ten for each source/direction, honoring only scoped removals."""
+    """Select each initial source basket independently for BUY and SELL."""
     basket_exclusions = basket_exclusions if isinstance(basket_exclusions, dict) else {}
     mover_excluded = set(excluded) | set(
         basket_exclusions.get("6H_MOVERS", {}).get(direction, [])
@@ -448,7 +465,7 @@ def _stage_record(result, name, passed, **details):
 
 
 def _run_direction_cycle(state, tickers=None, shared_basket=None):
-    """Run one continuous directional basket through the three sequential filters."""
+    """Merge the three independent source baskets into one unique directional basket, then scan it."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
     if isinstance(shared_basket, dict):
@@ -509,7 +526,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
     )
     if not cache.get("complete") and not prepared_has_members:
         summary = {
-            "report_version": "scanner51-three-stage-v1", "scan_mode": gate_report,
+            "report_version": "scanner51-three-stage-v2", "scan_mode": gate_report,
             "basket_size": 0, "six_hour_cache_complete": False,
             "six_hour_pending": len(cache.get("pending", [])),
             "six_hour_failed": len(cache.get("failed", [])),
@@ -791,7 +808,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         and counts["macd_signal_slope_5m"]["passed"] == counts["macd_signal_slope_1m"]["entered"]
     )
     summary = {
-        "report_version": "scanner51-three-stage-v1",
+        "report_version": "scanner51-three-stage-v2",
         "scan_mode": gate_report, "basket_size": len(basket),
         "mover_basket_size": len(mover_ranked),
         "adx_er_basket_size": len(adx_er_ranked),
@@ -854,7 +871,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         "macd15m_to_macd5m": counts["macd_signal_slope_15m"]["passed"]==counts["macd_signal_slope_5m"]["entered"],
         "macd5m_to_macd1m": counts["macd_signal_slope_5m"]["passed"]==counts["macd_signal_slope_1m"]["entered"],
         "last_stage_to_signals": counts["macd_signal_slope_1m"]["passed"]==len(all_signals)}
-    summary={"report_version":"scanner51-three-stage-v1","mode":"continuous_directional_baskets",
+    summary={"report_version":"scanner51-three-stage-v2","mode":"continuous_directional_baskets",
         "directions":reports,"gates":gates,"funnel":counts,"basket_size":len(all_baskets),
         "eligible_filter_input":counts["macd_signal_slope_15m"]["entered"],
         "final_pass":counts["macd_signal_slope_1m"]["passed"],"confirmed_signals":len(all_signals),
