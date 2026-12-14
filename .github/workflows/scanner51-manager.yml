@@ -4,21 +4,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
-  workflow_run:
-    workflows:
-      - "Scanner 5.1 Live Continuous Runner"
-    types: [requested, in_progress, completed]
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/scanner51-live.yml"
-      - ".github/workflows/scanner51-manager.yml"
-      - "scanner.py"
-      - "scanner5_engine.py"
-      - "scanner5_display.py"
-      - "scanner5_continuous.py"
-      - "requirements.txt"
-      - "tests/**"
 
 permissions:
   contents: read
