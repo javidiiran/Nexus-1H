@@ -294,8 +294,8 @@ class Scanner51SignalHistoryTests(unittest.TestCase):
                                             manual=True, all_history=True)
         self.assertIn("سیگنال‌های گذشته", message)
         self.assertIn("کل سیگنال‌های ثبت‌شده: 2", message)
-        self.assertIn("🟢 +10.00%", message)
-        self.assertIn("🔴 -10.00%", message)
+        self.assertIn("🟩+10.00%", message)
+        self.assertIn("🟥-10.00%", message)
 
     def test_manual_heading_renamed_to_past_report(self):
         self.assertIn("گزارش گذشته", scanner.report_heading("manual"))
