@@ -2054,8 +2054,13 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     state["six_hour_universe_cache"] = shared_cache
     for mirror_key in ("1",):
         mirror_state = engines.get(mirror_key, {})
-        if isinstance(mirror_state, dict) and isinstance(mirror_state.get("basket_entries"), dict):
-            state["basket_entries"] = copy.deepcopy(mirror_state["basket_entries"])
+        if isinstance(mirror_state, dict):
+            if isinstance(mirror_state.get("basket_entries"), dict):
+                state["basket_entries"] = copy.deepcopy(mirror_state["basket_entries"])
+            if isinstance(mirror_state.get("directional_scan_baskets"), dict):
+                state["directional_scan_baskets"] = copy.deepcopy(
+                    mirror_state["directional_scan_baskets"]
+                )
             break
     # Keep one shared basket snapshot for Telegram basket controls; engines retain
     # their own lifecycle, funnel, dedupe and signal history.
