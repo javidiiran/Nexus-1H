@@ -158,10 +158,12 @@ class Scanner51ArchitectureTests(unittest.TestCase):
             if timeframe=="5m":
                 return []
             return [object() for _ in range(40)]
-        with patch.object(engine.sc,"fetch_candles",side_effect=fake_fetch), \\
-             patch.object(engine,"_macd_signal_line_12_26_9",return_value=[1.0,2.0]), \\
-             patch.object(engine,"_latest_slope_direction",return_value=1), \\
-             patch.object(engine,"_mixed_slope_pattern",return_value=(False,{"available_signal_line_values":0,"reason":"insufficient"})):
+        with (
+            patch.object(engine.sc,"fetch_candles",side_effect=fake_fetch),
+            patch.object(engine,"_macd_signal_line_12_26_9",return_value=[1.0,2.0]),
+            patch.object(engine,"_latest_slope_direction",return_value=1),
+            patch.object(engine,"_mixed_slope_pattern",return_value=(False,{"available_signal_line_values":0,"reason":"insufficient"})),
+        ):
             result=engine._run_direction_cycle({}, {}, shared)
         report=result[3]
         self.assertEqual(report["funnel"]["macd_signal_slope_15m"]["entered"],2)
