@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 import scanner5_engine as engine
+import scanner
 
 
 class Scanner51ArchitectureTests(unittest.TestCase):
@@ -56,6 +57,63 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertEqual(set(merged["PF_DUP"]["sources"]),
                          {"6H_MOVERS","6H_ADX_ER","24H_MOVERS"})
         self.assertEqual(merged["PF_DUP"]["metrics"]["daily_change"],2.0)
+
+    def test_three_initial_baskets_are_independent_and_keep_cross_direction_members(self):
+        metrics={}
+        tickers={}
+        for i in range(12):
+            up=f"PF_UP{i:02d}"
+            down=f"PF_DOWN{i:02d}"
+            metrics[up]={
+                "six_hour_change":12-i, "score":30-i, "adx":25,
+                "plus_di":35, "minus_di":10, "er":0.2,
+                "direction":"BUY",
+            }
+            metrics[down]={
+                "six_hour_change":-(12-i), "score":30-i, "adx":25,
+                "plus_di":10, "minus_di":35, "er":-0.2,
+                "direction":"SELL",
+            }
+            tickers[up]={"change24h":-(i+1)}
+            tickers[down]={"change24h":i+1}
+        # These two symbols intentionally have opposite signs across timeframes.
+        metrics["PF_CROSS_BUY"]={
+            "six_hour_change":50, "score":50, "adx":35,
+            "plus_di":40, "minus_di":5, "er":0.4,
+            "direction":"BUY",
+        }
+        tickers["PF_CROSS_BUY"]={"change24h":-50}
+        metrics["PF_CROSS_SELL"]={
+            "six_hour_change":-50, "score":50, "adx":35,
+            "plus_di":5, "minus_di":40, "er":-0.4,
+            "direction":"SELL",
+        }
+        tickers["PF_CROSS_SELL"]={"change24h":50}
+        allowed=set(metrics)
+        ranked=scanner.build_shared_directional_baskets(
+            engine, {"complete":True,"metrics":metrics}, tickers,
+            [], {}, {}, allowed,
+        )
+        self.assertEqual(len(ranked["BUY"]["movers"]),10)
+        self.assertEqual(len(ranked["SELL"]["movers"]),10)
+        self.assertEqual(len(ranked["BUY"]["adx_er"]),10)
+        self.assertEqual(len(ranked["SELL"]["adx_er"]),10)
+        self.assertEqual(len(ranked["BUY"]["daily_movers"]),10)
+        self.assertEqual(len(ranked["SELL"]["daily_movers"]),10)
+        self.assertIn("PF_CROSS_BUY",{x[0] for x in ranked["BUY"]["movers"]})
+        self.assertIn("PF_CROSS_BUY",{x[0] for x in ranked["SELL"]["daily_movers"]})
+        self.assertIn("PF_CROSS_SELL",{x[0] for x in ranked["SELL"]["movers"]})
+        self.assertIn("PF_CROSS_SELL",{x[0] for x in ranked["BUY"]["daily_movers"]})
+
+    def test_24h_movers_never_fallback_into_6h_movers(self):
+        ranked=scanner.build_shared_directional_baskets(
+            engine, {"complete":True,"metrics":{}},
+            {f"PF_UP{i}":{"change24h":i+1} for i in range(12)},
+            [], {}, {}, {f"PF_UP{i}" for i in range(12)},
+        )
+        self.assertEqual(ranked["BUY"]["movers"],[])
+        self.assertEqual(ranked["BUY"]["adx_er"],[])
+        self.assertEqual(len(ranked["BUY"]["daily_movers"]),10)
 
     def test_failed_universe_fetch_is_not_marked_complete(self):
         source=open(engine.__file__,encoding="utf-8").read()
