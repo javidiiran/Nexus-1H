@@ -173,6 +173,29 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         saved=result[0]["basket_entries_by_direction"]["BUY"]["PF_BAD5"]
         self.assertNotIn("macd_signal_slope_5m",saved)
 
+    def test_signal_extra_display_is_non_gating_and_shows_ratings_and_latest_15m_box(self):
+        item={
+            "symbol":"PF_TEST","direction":"BUY",
+            "technical_rating_4h_at_signal":{"asset":"BUY","btc":"SELL"},
+            "smc_box_15m_at_signal":{
+                "status":"OK","bias":1,"kind":"internal",
+                "low":10.0,"high":12.0,"created_time":1760000000000,
+            },
+        }
+        lines=scanner.signal_extra_display_lines(item)
+        joined="\\n".join(lines)
+        self.assertIn("Technical Rating 4H",joined)
+        self.assertIn("ارز: 🟢 BUY (هم‌جهت)",joined)
+        self.assertIn("BTC: 🔴 SELL (خلاف جهت)",joined)
+        self.assertIn("آخرین باکس SMC ارز در 15m",joined)
+        self.assertIn("کف 10",joined)
+        self.assertIn("سقف 12",joined)
+
+    def test_missing_signal_context_displays_n_a_without_rejecting_signal(self):
+        lines=scanner.signal_extra_display_lines({"direction":"SELL"})
+        self.assertIn("ناموجود",lines[1])
+        self.assertIn("ناموجود",lines[0])
+
     def test_directional_performance_report_is_separate_for_buy_and_sell(self):
         report={
             "report_version":"scanner51-three-stage-v2",
