@@ -959,7 +959,7 @@ def ticker_price(ticker):
     except (TypeError,ValueError):
         return None
 def latest_confirmed_smc_box(candles_15m):
-    """Return the newest closed/confirmed 15m SMC order block (internal or swing)."""
+    """Return the newest formed 15m SMC order block (internal or swing), active or mitigated."""
     if len(candles_15m)<202:
         return None
     from scanner5_display import (
@@ -992,7 +992,7 @@ def latest_confirmed_smc_box(candles_15m):
 
 
 def signal_smc_box_15m(symbol, signal_time_ms):
-    """Capture the latest active 15m SMC box available at signal time."""
+    """Capture the latest formed 15m SMC box available at signal time; display-only."""
     try:
         signal_time_ms=int(signal_time_ms or time.time()*1000)
         candles=fetch_candles(symbol,"15m")
