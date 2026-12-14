@@ -2247,30 +2247,33 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             archive_dir=Path(__file__).resolve().parent/"reports"/f"engine-{engine_id}"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
             archive_dir.mkdir(parents=True,exist_ok=True)
             report_symbols=["PF_XBTUSD","PF_XAUTUSD"]+[x["symbol"] for x in signals]
-            try:
-                from scanner5_display import send_signal_charts
-                send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
-            except Exception as exc:
-                LOG.warning("Charts unavailable for engine %s; text report continues: %s",engine_id,exc)
             report_number=next_auto_report_number()
             report_text=build_message(
                 signals, engine_state, tickers, False, result.get("basket", []),
                 engine_id=engine_id, status_report=status_report,
             )
-            report_text=report_heading("automatic",engine_id,report_number)+"\n"+report_text
-            (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
+            report_text=report_heading("automatic",engine_id,report_number)+"\\n"+report_text
+            (archive_dir/"automatic-report.txt").write_text(report_text+"\\n",encoding="utf-8")
             metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
                       "engine_version":ENGINE_VERSION_1,
                       "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
                       "symbols":report_symbols,"signal_count":len(signals),"signals":signals,
                       "basket":result.get("basket",[]),"filter_report":result.get("filter_report",{}),
                       "gate_report":result.get("gate_report",{})}
-            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
             update_daily_package(archive_dir,cycle_id,"automatic",metadata,engine_state)
+            # Deliver the complete text signal report FIRST. Chart rendering and
+            # sendPhoto are supplemental and must never delay or replace it.
             if not send_text(report_text):
                 if signals:
                     engine_state["pending_signal_report"]=signals
-                LOG.error("Telegram automatic report delivery failed for engine %s",engine_id)
+                LOG.error("Telegram automatic report delivery failed for engine %s; charts skipped",engine_id)
+            else:
+                try:
+                    from scanner5_display import send_signal_charts
+                    send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
+                except Exception as exc:
+                    LOG.warning("Charts unavailable for engine %s; text report was already delivered: %s",engine_id,exc)
 
     state["engines"] = engines
     # Legacy top-level mirrors are intentionally omitted: all future signal
