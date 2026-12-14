@@ -179,7 +179,7 @@ class Scanner51ArchitectureTests(unittest.TestCase):
             "technical_rating_4h_at_signal":{"asset":"BUY","btc":"SELL"},
             "smc_box_15m_at_signal":{
                 "status":"OK","bias":1,"kind":"internal",
-                "low":10.0,"high":12.0,"created_time":1760000000000,
+                "low":10.0,"high":12.0,"created_time":1760000000000,"active":True,
             },
         }
         lines=scanner.signal_extra_display_lines(item)
@@ -187,9 +187,23 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertIn("Technical Rating 4H",joined)
         self.assertIn("ارز: 🟢 BUY (هم‌جهت)",joined)
         self.assertIn("BTC: 🔴 SELL (خلاف جهت)",joined)
-        self.assertIn("آخرین باکس SMC ارز در 15m",joined)
+        self.assertIn("آخرین باکس تشکیل‌شده SMC ارز در 15m",joined)
         self.assertIn("کف 10",joined)
         self.assertIn("سقف 12",joined)
+
+    def test_signal_smc_box_uses_only_closed_15m_candles_at_signal_time(self):
+        candles=[
+            scanner.Candle(0,1,2,0,1,1),
+            scanner.Candle(900000,1,2,0,1,1),
+            scanner.Candle(1800000,1,2,0,1,1),
+        ]
+        expected={"status":"OK","bias":1,"kind":"internal","low":1.0,"high":2.0}
+        with patch.object(scanner,"fetch_candles",return_value=candles) as fetch, \
+             patch.object(scanner,"latest_confirmed_smc_box",return_value=expected) as latest:
+            result=scanner.signal_smc_box_15m("PF_TEST",1800000)
+        fetch.assert_called_once_with("PF_TEST","15m")
+        self.assertEqual(len(latest.call_args.args[0]),2)
+        self.assertEqual(result["status"],"OK")
 
     def test_missing_signal_context_displays_n_a_without_rejecting_signal(self):
         lines=scanner.signal_extra_display_lines({"direction":"SELL"})
