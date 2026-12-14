@@ -449,6 +449,7 @@ def _mixed_slope_pattern(values, direction, lookback=10):
     return bool(passed), {
         "lookback_candles": lookback,
         "required_signal_line_values": required_values,
+        "available_signal_line_values": len(recent),
         "signal_line_values": recent,
         "slopes_last_10_candles": slopes,
         "has_positive_slope": has_positive,
