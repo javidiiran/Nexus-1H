@@ -628,12 +628,14 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
     refresh_basket_snapshot(state, direction)
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     emitted_keys = set(state.get("emitted_cross_keys", []))
-    current = [
-        symbol for symbol, item in results.items()
-        if f"{engine_id}|{symbol}|{direction}|{item['basket_entered_at_ms']}|{engine_version}" not in emitted_keys
-    ]
-    already_signaled = len(results) - len(current)
-    initial_filter_input = len(current)
+    already_signaled = sum(
+        1 for symbol, item in results.items()
+        if f"{engine_id}|{symbol}|{direction}|{item['basket_entered_at_ms']}|{engine_version}" in emitted_keys
+    )
+    # Every unique member of this direction's final basket enters filter 1.
+    # Outer signal-history identity prevents repeat Telegram alerts.
+    current = list(results)
+    initial_filter_input = len(basket)
     stage_data_errors = 0
 
     # Stage 1: the standard 15m MACD signal line must slope in the signal direction.
