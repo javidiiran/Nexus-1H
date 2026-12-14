@@ -1615,6 +1615,23 @@ def report_heading(report_type, engine_id=1, report_number=None):
     return "گزارش | Scanner 5.1"
 
 
+def basket_sources_text(sources):
+    """Render the origin baskets attached to a signal in a stable readable form."""
+    labels = {
+        "6H_MOVERS": "حرکت ۶ ساعته",
+        "6H_ADX_ER": "ADX+ER شش‌ساعته",
+        "24H_MOVERS": "حرکت ۲۴ ساعته",
+    }
+    if not isinstance(sources, (list, tuple, set)):
+        return "نامشخص"
+    rendered = []
+    for source in sources:
+        key = str(source or "").strip().upper()
+        if key and key not in rendered:
+            rendered.append(key)
+    return " + ".join(labels.get(key, key) for key in rendered) or "نامشخص"
+
+
 def build_message(signals, state, tickers, manual=False, basket=None, engine_id=1, status_report=False):
     """Build automatic signal, manual history, and direction-separated engine status reports."""
     state = state if isinstance(state, dict) else {}
