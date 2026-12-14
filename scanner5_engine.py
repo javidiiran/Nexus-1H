@@ -209,7 +209,9 @@ def _refresh_six_hour_universe(state, excluded):
                 sc.LOG.warning("Six-hour ranking data unavailable for %s after %d attempts: %s",
                                symbol, count, exc)
     cache["failed"] = sorted(set(failed))
-    cache["complete"] = not pending and not cache["failed"]
+    # A failed symbol is isolated from this cycle; it must not block other
+    # valid symbols or either directional scan. Retry failed symbols after cooldown.
+    cache["complete"] = not pending
     if cache["failed"] and not pending:
         cache["failed_retry_after_ms"] = max(
             int(cache.get("failed_retry_after_ms", 0) or 0),
@@ -714,7 +716,12 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
                 "error": error,
                 "reason": "data_error" if error else "confirmed" if pattern else "mixed_slopes_not_confirmed",
             }
-            new_entries[symbol]["macd_signal_slope_5m"] = check_details
+            if error:
+                # Missing/invalid candles exclude this symbol for this cycle only.
+                # Do not cache a failed data fetch as a permanent 5m rejection.
+                new_entries[symbol].pop("macd_signal_slope_5m", None)
+            else:
+                new_entries[symbol]["macd_signal_slope_5m"] = check_details
         _stage_record(
             item, "macd_signal_slope_5m", passed,
             **{key: value for key, value in check_details.items()
@@ -808,7 +815,9 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             item["signal_price_last_time"] = live_ticker.get("lastTime")
             item["engine_version"] = engine_version
             signals.append(item)
-        else:
+        elif not error and not price_error:
+            # A normal non-confirming 1m pattern remains eligible for the next
+            # continuous cycle. Data/price failures are excluded for this cycle.
             next_symbols.append(symbol)
     counts["macd_signal_slope_1m"]["rejected"] = counts["macd_signal_slope_1m"]["entered"]-counts["macd_signal_slope_1m"]["passed"]
 
