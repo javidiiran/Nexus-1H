@@ -1699,7 +1699,7 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
                     movement, mark = None, "⚪"
                 else:
                     movement = (current-entry)/entry*100*(1 if direction == "BUY" else -1)
-                    mark = "🟢" if movement > 0 else "🔴" if movement < 0 else "⚪"
+                    mark = "🟩" if movement > 0 else "🟥" if movement < 0 else "⬜"
             except Exception:
                 current, movement, mark = None, None, "⚪"
             metrics = market_metrics_text(symbol, tickers.get(symbol, {}))
@@ -1710,7 +1710,7 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
             lines.append(
                 f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | "
                 f"{metrics} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
-                f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}"
+                f"قیمت الان {fmt_price(current)} | {mark}{movement_text}"
             )
             lines.extend(extra_display)
     else:
