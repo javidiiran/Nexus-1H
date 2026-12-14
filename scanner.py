@@ -2160,6 +2160,14 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
 
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
-    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");a=p.parse_args()
-    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report)>=0 else 1)
+    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");p.add_argument("--telegram-test",action="store_true");a=p.parse_args()
+    try:
+        if a.telegram_test:
+            stamp=datetime.now(REPORT_TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
+            message=("🧪 گزارش آزمایشی اتصال تلگرام — Scanner 5.1\\n"
+                     "وضعیت: پیام آزمایشی ارسال شد.\\n"
+                     "دکمه‌های کنترلی اسکنر به همین پیام پیوست شده‌اند.\\n"
+                     f"زمان: {stamp}")
+            raise SystemExit(0 if send_text(message, report_control_keyboard()) else 1)
+        raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report)>=0 else 1)
     except Exception:LOG.exception("Scanner 5 cycle failed");raise SystemExit(1)
