@@ -97,9 +97,9 @@ jobs:
               if [ "$heartbeat_age" -gt 600 ]; then
                 echo "Heartbeat for active scan $run_id is stale (${heartbeat_age}s)."
                 stale_runs+=("$run_id")
-              elif [ "$scan_process_state" = "running" ] && [ "$scan_mode" = "status" ] && [ "$last_cycle_exit" != "0" ]; then
-                echo "Runner $run_id is stuck retrying after a failed scan cycle (exit=$last_cycle_exit); replacing it."
-                stale_runs+=("$run_id")
+              # A nonzero cycle exit is handled by scanner5_continuous.py itself:
+              # it waits 30 seconds and launches a fresh status cycle. Do not cancel
+              # the whole live session merely because the previous cycle failed.
               elif [ "$scan_process_state" = "not_started" ] && [ "$session_age" -gt 180 ]; then
                 echo "Runner $run_id has not started its scan subprocess after ${session_age}s; replacing it."
                 stale_runs+=("$run_id")
