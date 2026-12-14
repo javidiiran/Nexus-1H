@@ -62,4 +62,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_ISSUE_NUMBER: "3"
           PYTHONUNBUFFERED: "1"
-        run: python -u scanner5_continuous.py
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u scanner5_continuous.py 2>&1 | tee scanner51-runtime.log
+      - name: Upload Scanner 5.1 runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanner51-runtime-diagnostics
+          path: scanner51-runtime.log
+          if-no-files-found: warn
+          retention-days: 3
