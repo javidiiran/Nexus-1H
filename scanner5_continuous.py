@@ -275,9 +275,10 @@ class TelegramControl:
             state=document.get(KEY,{}) if isinstance(document,dict) else {}
             snapshot=state.get("last_baskets",{}) if isinstance(state,dict) else {}
             directions=snapshot.get("directions",{}) if isinstance(snapshot,dict) else {}
-            if not isinstance(directions,dict) or not directions:
+            if (not state.get("basket_ready",False)
+                    or not isinstance(directions,dict) or not directions):
                 self.api("sendMessage",{"chat_id":self.chat,
-                    "text":"هنوز snapshot دوطرفه معتبر ثبت نشده است؛ چرخه اول باید هر دو سبد BUY و SELL را کامل آماده کند."})
+                    "text":"هنوز سه سبد اولیه کامل و دو سبد نهایی BUY و SELL آماده نیستند؛ تا تکمیل داده‌ها اسکن آغاز نمی‌شود."})
             else:
                 refresh_ms=int(snapshot.get("refresh_bucket_start_ms",0) or 0)
                 refresh_text=(datetime.fromtimestamp(refresh_ms/1000,tz=timezone.utc)
