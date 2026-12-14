@@ -203,7 +203,7 @@ jobs:
 
           # Delete every completed Actions run record; preserve the active/latest runner,
           # pending runs, workflow definitions, heartbeat issue, and all report/data files.
-          for workflow in "$live_workflow" "$manager_workflow"; do
+          for workflow in "$live_workflow" "$manager_workflow" "scanner51-cleanup.yml"; do
             mapfile -t old_runs < <(
               gh api --paginate "repos/$repo/actions/workflows/$workflow/runs?per_page=100" \
                 --jq '.workflow_runs[] | select(.status == "completed") | .id'
