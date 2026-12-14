@@ -175,6 +175,10 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertIn('insufficient 15m MACD signal-line data',source)
         self.assertIn('insufficient 5m MACD signal-line data',source)
         self.assertIn('insufficient 1m MACD signal-line data',source)
+        self.assertIn('MACD_MIN_CANDLES = 35',source)
+        self.assertIn('insufficient 15m candles for MACD(12,26,9)',source)
+        self.assertIn('insufficient 5m candles for MACD(12,26,9)',source)
+        self.assertIn('insufficient 1m candles for MACD(12,26,9)',source)
 
     def test_short_source_basket_does_not_block_valid_directional_scan(self):
         source=open(scanner.__file__,encoding="utf-8").read()
