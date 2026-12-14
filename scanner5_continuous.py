@@ -168,6 +168,18 @@ class TelegramControl:
             raise RuntimeError(f"Telegram {method} returned ok=false")
         return payload
 
+    def alert(self,message):
+        """Send a best-effort Telegram warning without interrupting scan recovery."""
+        if not self.token or not self.chat:
+            LOG.error("Telegram alert unavailable: credentials are missing; alert=%s",message)
+            return False
+        try:
+            self.api("sendMessage",{"chat_id":self.chat,"text":message})
+            return True
+        except Exception:
+            LOG.exception("Telegram scan-failure alert could not be delivered")
+            return False
+
     def panel(self):
         keyboard={"inline_keyboard":[
             [{"text":"▶ START SCANNER 5.1","callback_data":"s5_start"},{"text":"■ STOP SCANNER 5.1","callback_data":"s5_stop"}],
@@ -622,6 +634,8 @@ def run_session():
                     control.status.set()
                     scan_retry_after=time.monotonic()+30
                     LOG.error("Scan cycle failed; retrying with a status report in 30 seconds")
+                    run_url=f"{os.getenv('GITHUB_SERVER_URL','https://github.com')}/{os.getenv('GITHUB_REPOSITORY','')}/actions/runs/{os.getenv('GITHUB_RUN_ID','')}"
+                    control.alert("🚨 Scanner 5.1: چرخه اسکن با خطا متوقف شد (exit code: %s). تلاش مجدد با گزارش وضعیت تا ۳۰ ثانیه دیگر انجام می‌شود.\n%s" % (code,run_url))
                 else:
                     scan_retry_after=time.monotonic()+SCAN_INTERVAL_SECONDS
                 persist_runtime_state(force=False)
