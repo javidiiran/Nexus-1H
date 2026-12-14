@@ -27,6 +27,18 @@ jobs:
       - run: python -m py_compile scanner.py scanner5_engine.py scanner5_display.py scanner5_continuous.py
       - run: python -c "import scanner; import scanner5_engine; import scanner5_display; import scanner5_continuous; assert len(scanner5_engine.STAGES) == 3; assert not hasattr(scanner5_engine, '_btc_gate'); assert not hasattr(scanner5_engine, 'FINAL_WINDOW_MS')"
       - run: python -m unittest discover -s tests -v
+      - name: Send Telegram alert if validation fails
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        shell: bash
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl --fail --silent --show-error -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+              --data-urlencode "text=🚨 Scanner 5.1: مرحله اعتبارسنجی ناموفق شد. اجرای اسکن آغاز نشد. جزئیات: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+          fi
       - name: Directional no-window smoke test
         run: |
           python - <<'PY'
@@ -66,6 +78,18 @@ jobs:
         run: |
           set -o pipefail
           python -u scanner5_continuous.py 2>&1 | tee scanner51-runtime.log
+      - name: Send Telegram alert if live scan fails
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        shell: bash
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl --fail --silent --show-error -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+              --data-urlencode "text=🚨 Scanner 5.1: اجرای زنده اسکن با خطا متوقف شد. جزئیات: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+          fi
       - name: Upload Scanner 5.1 runtime diagnostics
         if: always()
         uses: actions/upload-artifact@v4
