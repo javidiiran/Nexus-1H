@@ -1976,10 +1976,13 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         pending = engine_state.get("pending_signal_report", [])
         if isinstance(pending, list) and pending:
             retry_text = build_message(pending, engine_state, tickers, engine_id=engine_id)
-            if not send_text(report_heading("pending",engine_id)+"\n"+retry_text):
-                LOG.error("Pending signal report delivery still failing for engine %s", engine_id)
-                return -1
-            engine_state.pop("pending_signal_report", None)
+            if not send_text(report_heading("pending",engine_id)+"\\n"+retry_text):
+                # Telegram delivery is independent from market scanning. Keep
+                # the pending report for a later retry, but never abort this
+                # cycle or suppress fresh market data/filter processing.
+                LOG.error("Pending signal report delivery failed for engine %s; retaining it and continuing market scan", engine_id)
+            else:
+                engine_state.pop("pending_signal_report", None)
 
     import scanner5_engine as engine_module_1
     from scanner5_engine import run_engine_cycle as run_engine_cycle_1, ENGINE_VERSION as ENGINE_VERSION_1
