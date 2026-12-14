@@ -282,29 +282,8 @@ def save_state(candidate):
             for basket_name,directions in basket_exclusions.items()
         }
 
-        # A removal callback racing the end of a scan must suppress any signal
-        # emitted after that symbol was explicitly removed from the basket.
-        history=merged.get("daily_signal_history",[])
-        if isinstance(history,list):
-            kept=[]
-            for item in history:
-                try:
-                    removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-                    signal_at=int(item.get("signal_time_ms",0) or 0)
-                    if removed_at and signal_at>=removed_at:
-                        continue
-                except Exception:
-                    pass
-                kept.append(item)
-            merged["daily_signal_history"]=kept
-        pending=merged.get("pending_signal_report",[])
-        if isinstance(pending,list):
-            merged["pending_signal_report"]=[
-                item for item in pending
-                if int(item.get("signal_time_ms",0) or 0) <
-                   int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-                or not int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-            ]
+        # Signal history is immutable during normal basket maintenance.
+        # Only the explicit Telegram clear button may remove stored signals.
 
         # A global signal-history clear must win over stale in-flight scan saves.
         signal_history_cleared_at_ms=max(
@@ -335,27 +314,20 @@ def save_state(candidate):
             int(latest.get("daily_history_clear_at_ms",0) or 0),
         )
 
-        def before_or_after_day_clear(item):
-            try:
-                stamp=int(item.get("signal_time_ms",0) or 0)
-                day=datetime.fromtimestamp(stamp/1000,tz=timezone.utc).astimezone(REPORT_TZ).date().isoformat()
-                clear_at=int(clear_map.get(day,0) or 0)
-                return not clear_at or stamp>clear_at
-            except Exception:
-                return True
-
+        # Date changes and basket exclusions never prune signal records.
+        # The global timestamp is advanced only by the explicit clear button.
         history=merged.get("daily_signal_history",[])
         if isinstance(history,list):
             merged["daily_signal_history"]=[
                 item for item in history
-                if before_or_after_day_clear(item)
+                if isinstance(item,dict)
                 and int(item.get("signal_time_ms",0) or 0)>signal_history_cleared_at_ms
             ]
         pending=merged.get("pending_signal_report",[])
         if isinstance(pending,list):
             kept_pending=[
                 item for item in pending
-                if before_or_after_day_clear(item)
+                if isinstance(item,dict)
                 and int(item.get("signal_time_ms",0) or 0)>signal_history_cleared_at_ms
             ]
             if kept_pending:
@@ -384,11 +356,6 @@ def save_state(candidate):
                     stamp=int(item.get("signal_time_ms",0) or 0)
                     if clear_at and stamp<=clear_at:
                         continue
-                    removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-                    if removed_at and stamp>=removed_at:
-                        continue
-                    if not before_or_after_day_clear(item):
-                        continue
                     identity=(item.get("engine_id",engine_key),stamp,item.get("symbol"),
                               item.get("direction"),item.get("signal_price"))
                     histories[identity]=item
@@ -413,8 +380,7 @@ def save_state(candidate):
                     pending[ident]=item
             em["pending_signal_report"]=[
                 item for item in pending.values()
-                if before_or_after_day_clear(item)
-                and int(item.get("signal_time_ms",0) or 0)>clear_at
+                if int(item.get("signal_time_ms",0) or 0)>clear_at
             ]
             if not em["pending_signal_report"]:
                 em.pop("pending_signal_report",None)
@@ -1607,7 +1573,7 @@ def report_indicator_lines(symbol):
 def report_heading(report_type, engine_id=1, report_number=None):
     if report_type == "automatic":
         return f"گزارش اتومات شماره {int(report_number)} | Scanner 5.1" if report_number is not None else "گزارش اتومات | Scanner 5.1"
-    if report_type == "manual": return "گزارش دستی | Scanner 5.1 | سیگنال‌های روزانه"
+    if report_type == "manual": return "گزارش گذشته | Scanner 5.1 | آرشیو همه سیگنال‌ها"
     if report_type == "daily_aggregate":
         number=f" شماره {int(report_number)}" if report_number is not None else ""
         return f"گزارش تجمیعی روزانه{number} | Scanner 5.1"
@@ -1632,7 +1598,7 @@ def basket_sources_text(sources):
     return " + ".join(labels.get(key, key) for key in rendered) or "نامشخص"
 
 
-def build_message(signals, state, tickers, manual=False, basket=None, engine_id=1, status_report=False):
+def build_message(signals, state, tickers, manual=False, basket=None, engine_id=1, status_report=False, all_history=False):
     """Build automatic signal, manual history, and direction-separated engine status reports."""
     state = state if isinstance(state, dict) else {}
     tickers = tickers if isinstance(tickers, dict) else {}
@@ -1700,7 +1666,8 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
             lines.append("هنوز گزارش تفکیکی دو جهت از چرخه کامل موتور ثبت نشده است.")
 
     if manual:
-        lines.extend(["", "━━ سیگنال‌های امروز به وقت تهران ━━"])
+        history_title = "سیگنال‌های گذشته" if all_history else "سیگنال‌های امروز به وقت تهران"
+        lines.extend(["", f"━━ {history_title} ━━"])
         today = datetime.now(REPORT_TZ).date()
         items = []
         history = state.get("daily_signal_history", [])
@@ -1713,14 +1680,15 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
                 dt = datetime.fromtimestamp(
                     int(item["signal_time_ms"]) / 1000, tz=timezone.utc
                 ).astimezone(REPORT_TZ)
-                if dt.date() == today:
+                if all_history or dt.date() == today:
                     items.append((dt, item))
             except Exception:
                 continue
         items.sort(key=lambda pair: pair[0])
-        lines.append(f"تعداد سیگنال‌های امروز: {len(items)}")
+        count_label = "کل سیگنال‌های ثبت‌شده" if all_history else "تعداد سیگنال‌های امروز"
+        lines.append(f"{count_label}: {len(items)}")
         if not items:
-            lines.append("امروز هنوز سیگنالی ثبت نشده است.")
+            lines.append("هنوز سیگنالی در این بازه ثبت نشده است.")
         for dt, item in items:
             symbol = str(item.get("symbol", "N/A")).upper()
             direction = str(item.get("direction", ""))
@@ -2055,7 +2023,8 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}-engine-{selected_engine}"
             archive_dir=Path(__file__).resolve().parent/"reports"/f"engine-{selected_engine}"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
             archive_dir.mkdir(parents=True,exist_ok=True)
-            report_text=build_message([],report_state,tickers,True,engine_id=selected_engine)
+            report_text=build_message([],report_state,tickers,True,engine_id=selected_engine,
+                                      all_history=not daily_report)
             report_type="daily_aggregate" if daily_report else "manual"
             report_number=next_auto_report_number() if daily_report else None
             report_text=report_heading(report_type,selected_engine,report_number)+"\n"+report_text
@@ -2063,17 +2032,21 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             (archive_dir/report_file).write_text(report_text+"\n",encoding="utf-8")
             today=datetime.now(REPORT_TZ).date()
             todays_signals=[]
+            all_signals=[]
             for item in engine_state.get("daily_signal_history",[]):
                 try:
+                    int(item["signal_time_ms"])
+                    all_signals.append(item)
                     if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
                         todays_signals.append(item)
                 except Exception:
                     continue
-            report_symbols=list(dict.fromkeys(["PF_XBTUSD","PF_XAUTUSD"]+[x.get("symbol") for x in todays_signals if x.get("symbol")]))
+            report_signals=todays_signals if daily_report else all_signals
+            report_symbols=list(dict.fromkeys(["PF_XBTUSD","PF_XAUTUSD"]+[x.get("symbol") for x in report_signals if x.get("symbol")]))
             metadata={"cycle_id":cycle_id,"report_type":report_type,"engine_id":selected_engine,
                       "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
-                      "symbols":report_symbols,"signal_count":len(todays_signals),
-                      "signals":todays_signals}
+                      "symbols":report_symbols,"signal_count":len(report_signals),
+                      "signals":report_signals}
             (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
             update_daily_package(archive_dir,cycle_id,report_type,metadata,engine_state)
             # Always deliver the full report text first; signal charts are supplemental.
@@ -2086,7 +2059,8 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             else:
                 try:
                     from scanner5_display import send_signal_charts
-                    send_signal_charts(report_symbols,todays_signals,archive_dir=str(archive_dir))
+                    chart_symbols=list(dict.fromkeys(["PF_XBTUSD","PF_XAUTUSD"]+[x.get("symbol") for x in todays_signals if x.get("symbol")]))
+                    send_signal_charts(chart_symbols,todays_signals,archive_dir=str(archive_dir))
                 except Exception as exc:
                     LOG.warning("%s report charts unavailable; text report was already delivered: %s",report_type,exc)
         state["engines"] = engines
