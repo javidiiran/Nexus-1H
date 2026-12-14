@@ -59,7 +59,16 @@ jobs:
             run_sha="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.head_sha')"
             if [ -n "$run_sha" ] && [ "$run_sha" != "$main_sha" ]; then
               changed_runtime_files="$(gh api "repos/$repo/compare/$run_sha...$main_sha" --jq '.files[].filename' 2>/dev/null || true)"
-              if grep -Eq '^(scanner\.py|scanner5_engine\.py|scanner5_continuous\.py|scanner5_display\.py|\.github/workflows/scanner51-(live|manager)\.yml|requirements\.txt)
+              case "$changed_runtime_files" in
+                *scanner.py*|*scanner5_engine.py*|*scanner5_continuous.py*|*scanner5_display.py*|*.github/workflows/scanner51-live.yml*|*.github/workflows/scanner51-manager.yml*|*requirements.txt*)
+                  echo "Runner $run_id uses outdated scanner code ($run_sha); replacing it with main ($main_sha)."
+                  stale_runs+=("$run_id")
+                  continue
+                  ;;
+              esac
+            fi
+            # Validation may legitimately take several minutes; heartbeat is required only
+            # after the actual long-running scan job has started.
             jobs_json="$(gh api "repos/$repo/actions/runs/$run_id/jobs?per_page=100")"
             scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].status // "not_started"' <<< "$jobs_json")"
             scan_started_at="$(jq -r '[.jobs[] | select(.name == "scan")][0].started_at // ""' <<< "$jobs_json")"
