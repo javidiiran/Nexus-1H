@@ -191,6 +191,25 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertIn("کف 10",joined)
         self.assertIn("سقف 12",joined)
 
+    def test_automatic_signal_report_includes_extra_context(self):
+        item={
+            "symbol":"PF_TEST","direction":"BUY","signal_price":1.25,
+            "basket_sources":["6H_MOVERS"],
+            "technical_rating_4h_at_signal":{"asset":"BUY","btc":"NEUTRAL"},
+            "smc_box_15m_at_signal":{
+                "status":"OK","bias":1,"kind":"swing",
+                "low":1.0,"high":1.5,"created_time":1760000000000,
+                "active":True,
+            },
+        }
+        with patch.object(scanner,"report_indicator_lines",return_value=[]):
+            message=scanner.build_message([item],{}, {})
+        self.assertIn("Technical Rating 4H",message)
+        self.assertIn("BTC: ⚪ NEUTRAL (خنثی)",message)
+        self.assertIn("آخرین باکس تشکیل‌شده SMC ارز در 15m",message)
+        self.assertIn("کف 1",message)
+        self.assertIn("سقف 1.5",message)
+
     def test_signal_smc_box_uses_only_closed_15m_candles_at_signal_time(self):
         candles=[
             scanner.Candle(0,1,2,0,1,1),
