@@ -183,7 +183,7 @@ class TelegramControl:
     def panel(self):
         keyboard={"inline_keyboard":[
             [{"text":"▶ START SCANNER 5.1","callback_data":"s5_start"},{"text":"■ STOP SCANNER 5.1","callback_data":"s5_stop"}],
-            [{"text":"🔄 REFRESH — CLEAN ALL ACTIONS & RESTART","callback_data":"s5_refresh"}],
+            [{"text":"🗑 پاک‌کردن همهٔ اکشن‌ها و ساخت اکشن جدید","callback_data":"s5_refresh"}],
             [{"text":"📋 MANUAL REPORT","callback_data":"s5_manual:1"}],
             [{"text":"📚 SHOW BUY + SELL DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
