@@ -119,6 +119,49 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertEqual(ranked["BUY"]["adx_er"],[])
         self.assertEqual(len(ranked["BUY"]["daily_movers"]),10)
 
+    def test_all_unique_members_enter_first_filter_even_after_prior_signal(self):
+        from unittest.mock import patch
+        rows=[("PF_BUY",1.0,{"six_hour_change":1.0,"score":1.0})]
+        shared={"directional_baskets":{"BUY":{"movers":rows,"adx_er":[],"daily_movers":[]}},
+                "six_hour_universe_cache":{"complete":True,"metrics":{},"failed":[]},
+                "basket_refresh_done":True,"basket_snapshot_at_ms":1000,"scan_direction":"BUY"}
+        prior={"basket_entries_by_direction":{"BUY":{"PF_BUY":{
+            "entered_at_ms":1000,"direction":"BUY"}}},
+            "emitted_cross_keys":["1|PF_BUY|BUY|1000|"+engine.ENGINE_VERSION]}
+        with patch.object(engine.sc,"fetch_candles",return_value=[object()]*20), \
+             patch.object(engine,"_macd_signal_line_12_26_9",return_value=[1.0,2.0,3.0]), \
+             patch.object(engine,"_latest_slope_direction",return_value=1), \
+             patch.object(engine,"_mixed_slope_pattern",return_value=(False,{"reason":"not_confirmed"})):
+            result=engine._run_direction_cycle(prior,{},shared)
+        report=result[3]
+        self.assertEqual(report["funnel"]["macd_signal_slope_15m"]["entered"],1)
+        self.assertEqual(report["eligible_filter_input"],1)
+
+    def test_directional_performance_report_is_separate_for_buy_and_sell(self):
+        report={
+            "report_version":"scanner51-three-stage-v2",
+            "directions":{
+                "BUY":{"chain_valid":True,"funnel":{
+                    "macd_signal_slope_15m":{"entered":12,"passed":8,"rejected":4},
+                    "macd_signal_slope_5m":{"entered":8,"passed":3,"rejected":5},
+                    "macd_signal_slope_1m":{"entered":3,"passed":1,"rejected":2}}},
+                "SELL":{"chain_valid":True,"funnel":{
+                    "macd_signal_slope_15m":{"entered":9,"passed":6,"rejected":3},
+                    "macd_signal_slope_5m":{"entered":6,"passed":2,"rejected":4},
+                    "macd_signal_slope_1m":{"entered":2,"passed":1,"rejected":1}}},
+            }}
+        state={"last_filter_report":report,
+               "shared_directional_baskets":{"BUY":{"movers":[1,2],"adx_er":[1],"daily_movers":[1]},
+                                              "SELL":{"movers":[1],"adx_er":[1,2],"daily_movers":[1,2]}},
+               "directional_scan_baskets":{"BUY":[{"symbol":"A"},{"symbol":"B"}],
+                                           "SELL":[{"symbol":"C"}]}}
+        message=scanner.build_message([],state,{},status_report=True)
+        self.assertIn("موتور BUY",message)
+        self.assertIn("موتور SELL",message)
+        self.assertIn("ورودی ⚫ 12",message)
+        self.assertIn("ورودی ⚫ 9",message)
+        self.assertIn("فیلتر سوم",message)
+
     def test_failed_universe_fetch_is_not_marked_complete(self):
         source=open(engine.__file__,encoding="utf-8").read()
         self.assertIn('cache["complete"] = not pending and not cache["failed"]',source)
