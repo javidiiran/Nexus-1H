@@ -368,7 +368,7 @@ def save_state(candidate):
         candidate_engines=candidate.get("engines",{}) if isinstance(candidate.get("engines"),dict) else {}
         latest_engines=latest.get("engines",{}) if isinstance(latest.get("engines"),dict) else {}
         merged_engines={}
-        for engine_key in ("1",)
+        for engine_key in ("1",):
             ce=candidate_engines.get(engine_key,{})
             le=latest_engines.get(engine_key,{})
             ce=ce if isinstance(ce,dict) else {}
@@ -901,7 +901,7 @@ def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, share
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="scanner51-engine") as pool:
         futures = {
             pool.submit(invoke, engine_id): str(engine_id)
-            for engine_id in (1,)
+            for engine_id in (1,):
         }
         for future in as_completed(futures):
             key = futures[future]
@@ -1586,14 +1586,6 @@ def shared_basket_counts(state):
         if not items:
             lines.append("امروز هنوز سیگنالی ثبت نشده است.")
         for dt,item in items:
-            active_ms=item.get("window_active_ms")
-            if active_ms is not None:
-                active_minutes=max(0,int(active_ms))//60000
-                lines.append(f"⏱ مدت فعالیت پنجره تا صدور سیگنال: {active_minutes//60} ساعت و {active_minutes%60} دقیقه")
-            remaining_ms=item.get("window_remaining_ms")
-            if remaining_ms is not None:
-                remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             try:
@@ -1649,14 +1641,6 @@ def shared_basket_counts(state):
         if not signals:
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
         for item in signals:
-            active_ms=item.get("window_active_ms")
-            if active_ms is not None:
-                active_minutes=max(0,int(active_ms))//60000
-                lines.append(f"⏱ مدت فعالیت پنجره تا صدور سیگنال: {active_minutes//60} ساعت و {active_minutes%60} دقیقه")
-            remaining_ms=item.get("window_remaining_ms")
-            if remaining_ms is not None:
-                remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
@@ -1794,7 +1778,7 @@ def _build_scan_diagnostics(state, cache, directional_baskets, per_engine, ticke
             }
 
     engines = {}
-    for engine_id in ("1",)
+    for engine_id in ("1",):
         result = per_engine.get(engine_id, {})
         result = result if isinstance(result, dict) else {}
         if "state" not in result:
@@ -1914,7 +1898,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     if not isinstance(engines, dict):
         engines = {}
     legacy_history = state.get("daily_signal_history", [])
-    for engine_id in (1,)
+    for engine_id in (1,):
         key = str(engine_id)
         engine_state = engines.get(key, {})
         if not isinstance(engine_state, dict):
@@ -1987,7 +1971,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         return 0 if all_delivered else 1
 
     # Retry each engine's own pending Telegram report without mixing identities.
-    for engine_id in (1,)
+    for engine_id in (1,):
         engine_state = engines[str(engine_id)]
         pending = engine_state.get("pending_signal_report", [])
         if isinstance(pending, list) and pending:
@@ -2035,7 +2019,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
 
     engine_runners = {1: run_engine_cycle_1}
     engine_states = {}
-    for engine_id in (1,)
+    for engine_id in (1,):
         engine_state = copy.deepcopy(engines[str(engine_id)])
         engine_state["excluded_symbols"] = list(state.get("excluded_symbols", []))
         engine_state["basket_exclusions"] = copy.deepcopy(state.get("basket_exclusions", {}))
@@ -2045,7 +2029,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         engine_runners, engine_states, tickers, shared_basket
     )
     per_engine = {}
-    for engine_id in (1,)
+    for engine_id in (1,):
         key = str(engine_id)
         output = cycle_outputs.get(key, {})
         if "result" not in output:
@@ -2066,7 +2050,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         engines[key] = result_state
 
     state["six_hour_universe_cache"] = shared_cache
-    for mirror_key in ("1",)
+    for mirror_key in ("1",):
         mirror_state = engines.get(mirror_key, {})
         if isinstance(mirror_state, dict) and isinstance(mirror_state.get("basket_entries"), dict):
             state["basket_entries"] = copy.deepcopy(mirror_state["basket_entries"])
@@ -2084,7 +2068,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     state["excluded_symbols"]=sorted(excluded)
 
     total_new_signals = 0
-    for engine_id in (1,)
+    for engine_id in (1,):
         key = str(engine_id)
         result = per_engine.get(key, {})
         if "state" not in result:
@@ -2099,18 +2083,15 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         scan_ends_ms=int(gate_report.get("scan_ends_ms") or 0)
         for raw in raw_signals:
             engine_version=raw.get("engine_version") or (ENGINE_VERSION_1)
-            identity=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
+            identity=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{engine_version}"
             if identity in emitted:
                 continue
             signal_time_ms=int(raw.get("signal_time_ms") or time.time()*1000)
             item={
                 "symbol":raw["symbol"],"direction":raw["direction"],
                 "signal_time_ms":signal_time_ms,
-                "window_remaining_ms":max(0,scan_ends_ms-signal_time_ms) if scan_ends_ms else None,
-                "window_active_ms":raw.get("window_active_ms"),
                 "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),
-                "cross_time_ms":raw.get("cross_time_ms"),"basket_entered_at_ms":raw.get("basket_entered_at_ms"),
-                "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
+                "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
                 "filter_trace":raw.get("filter_trace",{}),
                 "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"],raw.get("signal_time_ms")),
                 "engine_id":engine_id,"engine_version":engine_version,

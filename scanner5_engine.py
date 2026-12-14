@@ -253,34 +253,46 @@ def _basket_rows(ranked, source, direction):
     return rows
 
 
-def refresh_basket_snapshot(state, direction=None, cross_time_ms=None):
-    """Refresh display-only basket lists from the last completed six-hour cache."""
+def refresh_basket_snapshot(state, direction=None):
+    """Refresh display-only directional baskets without any BTC lifecycle dependency."""
     state = state if isinstance(state, dict) else {}
-    lifecycle = state.get("btc_scan_lifecycle")
-    lifecycle = lifecycle if isinstance(lifecycle, dict) else {}
-    direction = direction or lifecycle.get("direction") or state.get("last_basket_direction")
-    cross_time_ms = cross_time_ms or lifecycle.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
+    if direction not in ("BUY", "SELL"):
+        return state
     cache = state.get("six_hour_universe_cache")
     metrics = cache.get("metrics", {}) if isinstance(cache, dict) else {}
-    if (direction not in ("BUY", "SELL") or not isinstance(cache, dict)
-            or not cache.get("complete") or not isinstance(metrics, dict) or not metrics):
+    if not isinstance(cache, dict) or not cache.get("complete") or not isinstance(metrics, dict) or not metrics:
         return state
     excluded = set(state.get("excluded_symbols", []))
     basket_exclusions = state.get("basket_exclusions", {})
-    movers, adx_er = _select_allowed_baskets(
-        direction, metrics, excluded, basket_exclusions
-    )
-    state["last_baskets"] = {
-        "direction": direction,
-        "cross_time_ms": int(cross_time_ms or 0),
-        "snapshot_at_ms": int(time.time() * 1000),
-        "metrics_bucket_start_ms": int(cache.get("bucket_start_ms", 0) or 0),
-        "movers": _basket_rows(movers, "6H_MOVERS", direction),
-        "adx_er": _basket_rows(adx_er, "6H_ADX_ER", direction),
-    }
+    movers, adx_er = _select_allowed_baskets(direction, metrics, excluded, basket_exclusions)
+    mover_rows = _basket_rows(movers, "6H_MOVERS", direction)
+    adx_rows = _basket_rows(adx_er, "6H_ADX_ER", direction)
+    directional = state.get("directional_baskets", {})
+    if not isinstance(directional, dict):
+        directional = {}
+    side = directional.get(direction, {})
+    if not isinstance(side, dict):
+        side = {}
+    side.update({"movers": mover_rows, "adx_er": adx_rows})
+    directional[direction] = side
+    state["directional_baskets"] = directional
+    snapshot = state.get("last_baskets", {})
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    directions = snapshot.get("directions", {})
+    if not isinstance(directions, dict):
+        directions = {}
+    current = directions.get(direction, {})
+    if not isinstance(current, dict):
+        current = {}
+    current.update({"movers": mover_rows, "adx_er": adx_rows})
+    directions[direction] = current
+    snapshot.update({"directions": directions, "direction": "BOTH",
+                     "snapshot_at_ms": int(time.time() * 1000),
+                     "metrics_bucket_start_ms": int(cache.get("bucket_start_ms", 0) or 0),
+                     "movers": mover_rows, "adx_er": adx_rows})
+    state["last_baskets"] = snapshot
     state["last_basket_direction"] = direction
-    if cross_time_ms:
-        state["last_basket_cross_time_ms"] = int(cross_time_ms)
     return state
 
 
@@ -497,7 +509,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
     )
     if not cache.get("complete") and not prepared_has_members:
         summary = {
-            "report_version": "scanner51-three-stage-v1", "gate": gate_report,
+            "report_version": "scanner51-three-stage-v1", "scan_mode": gate_report,
             "basket_size": 0, "six_hour_cache_complete": False,
             "six_hour_pending": len(cache.get("pending", [])),
             "six_hour_failed": len(cache.get("failed", [])),
@@ -585,18 +597,15 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
     state["basket_entries"] = new_entries
     entries_by_direction[direction] = new_entries
     state["basket_entries_by_direction"] = entries_by_direction
-    cross_time_ms = 0
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
-    state["last_basket_cross_time_ms"] = cross_time_ms
-    refresh_basket_snapshot(state, direction, cross_time_ms)
+    refresh_basket_snapshot(state, direction)
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     emitted_keys = set(state.get("emitted_cross_keys", []))
-    cross_time_ms = int(gate["cross"]["time"])
     current = [
         symbol for symbol, item in results.items()
-        if f"{engine_id}|{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{engine_version}" not in emitted_keys
+        if f"{engine_id}|{symbol}|{direction}|{item['basket_entered_at_ms']}|{engine_version}" not in emitted_keys
     ]
     already_signaled = len(results) - len(current)
     initial_filter_input = len(current)
@@ -702,8 +711,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
     )
     current = next_symbols
 
-    # Stage 3: check the 1m standard-MACD mixed-slope pattern. The 30m clock starts
-    # when the symbol enters this final-filter basket after passing stage 2.
+    # Stage 3: continuously check the 1m standard-MACD mixed-slope pattern after stage 2 passes.
+    # There is no deadline; checking continues while the membership remains in the basket.
     signals = []
     next_symbols = []
     for symbol in current:
@@ -726,7 +735,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             error = str(exc)
         confirmation_time_ms = int(time.time() * 1000)
         elapsed = max(0, confirmation_time_ms-entered_at_ms)
-        within_window = True
+        unlimited = True
 
         live_ticker = None
         signal_price = None
@@ -740,7 +749,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
                     price_error = "latest Futures last-trade price unavailable"
             except Exception as exc:
                 price_error = str(exc)
-            # Include the live ticker request in the 30m deadline.
+            # Refresh the timestamp after the live ticker request.
             confirmation_time_ms = int(time.time() * 1000)
             elapsed = max(0, confirmation_time_ms-entered_at_ms)
             within_window = True
@@ -770,7 +779,6 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             item["scan_elapsed_ms"] = elapsed
             item["signal_price"] = signal_price
             item["signal_price_last_time"] = live_ticker.get("lastTime")
-            item["cross_time_ms"] = int(gate["cross"]["time"])
             item["engine_version"] = engine_version
             signals.append(item)
         else:
@@ -783,7 +791,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         and counts["macd_signal_slope_5m"]["passed"] == counts["macd_signal_slope_1m"]["entered"]
     )
     summary = {
-        "report_version": f"scanner5-four-stage-v1-engine-1",
+        "report_version": "scanner51-three-stage-v1",
         "gate": gate_report, "basket_size": len(basket),
         "mover_basket_size": len(mover_ranked),
         "adx_er_basket_size": len(adx_er_ranked),
@@ -813,7 +821,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         "stage_labels": STAGE_LABELS,
         "direction": direction,
         "six_hour_bucket_start_ms": cache.get("bucket_start_ms"),
-        "directional_adx_er_formula": "ADX(14) * abs(ER(14)); DI direction and signed ER must both align with BTC",
+        "directional_adx_er_formula": "ADX(14) * abs(ER(14)); DI direction and signed ER must both align with the basket direction",
     }
     summary["chain_valid"] = all(summary["chain_checks"].values())
     state["last_filter_report"] = summary
@@ -951,12 +959,7 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
         else:
             # Backward compatibility for legacy one-direction snapshots used by
             # older persisted states and report controls.
-            lifecycle = state.get("btc_scan_lifecycle", {})
-            refresh_basket_snapshot(
-                state, direction,
-                (lifecycle.get("cross_time_ms") if isinstance(lifecycle, dict) else None)
-                or state.get("last_basket_cross_time_ms"),
-            )
+            refresh_basket_snapshot(state, direction)
         return state
 
     # Backward-compatible legacy behavior for callers not specifying a basket side.
