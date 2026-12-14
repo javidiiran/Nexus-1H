@@ -2285,7 +2285,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 signals, engine_state, tickers, False, result.get("basket", []),
                 engine_id=engine_id, status_report=status_report,
             )
-            report_text=report_heading("automatic",engine_id,report_number)+"\\n"+report_text
+            report_text=report_heading("automatic",engine_id,report_number)+"\n"+report_text
             (archive_dir/"automatic-report.txt").write_text(report_text+"\\n",encoding="utf-8")
             metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
                       "engine_version":ENGINE_VERSION_1,
@@ -2293,7 +2293,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                       "symbols":report_symbols,"signal_count":len(signals),"signals":signals,
                       "basket":result.get("basket",[]),"filter_report":result.get("filter_report",{}),
                       "gate_report":result.get("gate_report",{})}
-            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
             update_daily_package(archive_dir,cycle_id,"automatic",metadata,engine_state)
             # Deliver the complete text signal report FIRST. Chart rendering and
             # sendPhoto are supplemental and must never delay or replace it.
