@@ -603,7 +603,8 @@ def run_session():
                 if args:control.status.clear()
                 scan_process=_launch(args)
                 heartbeat.update(status="running",scan_process="running",scan_pid=scan_process.pid,
-                                 scan_started_epoch=int(time.time()),scan_mode="status" if args else "automatic")
+                                 scan_started_epoch=int(time.time()),scan_mode="status" if args else "automatic",
+                                  last_cycle_exit=None)
                 LOG.info("Market scan cycle started%s", " with status report" if args else "")
             elif not control.enabled and scan_process is not None:
                 _stop_process(scan_process,"market scan")
