@@ -141,6 +141,36 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertEqual(report["funnel"]["macd_signal_slope_15m"]["entered"],1)
         self.assertEqual(report["eligible_filter_input"],1)
 
+    def test_bad_coin_data_is_skipped_without_stopping_other_members(self):
+        rows=[
+            ("PF_BAD15",1.0,{"six_hour_change":1.0}),
+            ("PF_BAD5",2.0,{"six_hour_change":2.0}),
+        ]
+        shared={
+            "directional_baskets":{"BUY":{"movers":rows,"adx_er":[],"daily_movers":[]}},
+            "six_hour_universe_cache":{"complete":True,"metrics":{},"failed":[]},
+            "basket_refresh_done":True,"basket_snapshot_at_ms":1000,
+            "scan_direction":"BUY",
+        }
+        def fake_fetch(symbol, timeframe):
+            if symbol=="PF_BAD15":
+                return []
+            if timeframe=="5m":
+                return []
+            return [object() for _ in range(40)]
+        with patch.object(engine.sc,"fetch_candles",side_effect=fake_fetch), \\
+             patch.object(engine,"_macd_signal_line_12_26_9",return_value=[1.0,2.0]), \\
+             patch.object(engine,"_latest_slope_direction",return_value=1), \\
+             patch.object(engine,"_mixed_slope_pattern",return_value=(False,{"available_signal_line_values":0,"reason":"insufficient"})):
+            result=engine._run_direction_cycle({}, {}, shared)
+        report=result[3]
+        self.assertEqual(report["funnel"]["macd_signal_slope_15m"]["entered"],2)
+        self.assertEqual(report["funnel"]["macd_signal_slope_15m"]["passed"],1)
+        self.assertEqual(report["funnel"]["macd_signal_slope_5m"]["entered"],1)
+        self.assertEqual(set(report["data_error_symbols"]),{"PF_BAD15","PF_BAD5"})
+        saved=result[0]["basket_entries_by_direction"]["BUY"]["PF_BAD5"]
+        self.assertNotIn("macd_signal_slope_5m",saved)
+
     def test_directional_performance_report_is_separate_for_buy_and_sell(self):
         report={
             "report_version":"scanner51-three-stage-v2",
