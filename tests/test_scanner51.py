@@ -20,8 +20,12 @@ class Scanner51ArchitectureTests(unittest.TestCase):
     def test_mixed_slope_direction(self):
         buy=[0,1,0,1,0,1,0,1,0,1,2]
         sell=[1,0,1,0,1,0,1,0,1,0,-1]
-        self.assertTrue(engine._mixed_slope_pattern(buy,"BUY")[0])
-        self.assertTrue(engine._mixed_slope_pattern(sell,"SELL")[0])
+        buy_ok,buy_details=engine._mixed_slope_pattern(buy,"BUY")
+        sell_ok,sell_details=engine._mixed_slope_pattern(sell,"SELL")
+        self.assertTrue(buy_ok)
+        self.assertTrue(sell_ok)
+        self.assertEqual(buy_details["available_signal_line_values"],11)
+        self.assertEqual(sell_details["available_signal_line_values"],11)
         self.assertFalse(engine._mixed_slope_pattern(buy,"SELL")[0])
 
     def test_one_engine_scans_both_basket_directions(self):
