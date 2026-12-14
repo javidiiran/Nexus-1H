@@ -976,7 +976,74 @@ def latest_confirmed_smc_box(candles_15m):
         return None
     kind,ob=max(confirmed,key=lambda pair:pair[1].created_index)
     return {"bias":int(ob.bias),"kind":kind,
-            "created_time":int(candles_15m[ob.created_index].time)}
+            "created_time":int(candles_15m[ob.created_index].time),
+            "low":float(min(ob.bar_high,ob.bar_low)),
+            "high":float(max(ob.bar_high,ob.bar_low))}
+
+
+def signal_smc_box_15m(symbol, signal_time_ms):
+    """Capture the latest active 15m SMC box available at signal time."""
+    try:
+        signal_time_ms=int(signal_time_ms or time.time()*1000)
+        candles=fetch_candles(symbol,"15m")
+        eligible=[
+            candle for candle in candles
+            if candle.time+INTERVALS["15m"]<=signal_time_ms
+        ]
+        box=latest_confirmed_smc_box(eligible)
+        if not box:
+            return {"status":"N/A"}
+        return {"status":"OK",**box}
+    except Exception as exc:
+        LOG.warning("Signal-time 15m SMC box unavailable for %s: %s",symbol,exc)
+        return {"status":"N/A"}
+
+
+def _signal_rating_label(rating, direction):
+    rating=str(rating or "N/A").upper()
+    if rating not in ("BUY","SELL","NEUTRAL"):
+        return "ناموجود"
+    if rating=="NEUTRAL":
+        return "خنثی"
+    return "هم‌جهت" if rating==direction else "خلاف جهت"
+
+
+def signal_extra_display_lines(item):
+    """Non-gating signal context: 4h ratings and the latest 15m SMC box."""
+    direction=str(item.get("direction","")).upper()
+    ratings=item.get("technical_rating_4h_at_signal",{})
+    ratings=ratings if isinstance(ratings,dict) else {}
+    icons={"BUY":"🟢","SELL":"🔴","NEUTRAL":"⚪","N/A":"⚪"}
+    asset=ratings.get("asset","N/A")
+    btc=ratings.get("btc","N/A")
+    rating_line=(
+        f"   Technical Rating 4H | ارز: {icons.get(asset,'⚪')} {asset} "
+        f"({ _signal_rating_label(asset,direction) }) | "
+        f"BTC: {icons.get(btc,'⚪')} {btc} "
+        f"({ _signal_rating_label(btc,direction) })"
+    )
+    box=item.get("smc_box_15m_at_signal",{})
+    box=box if isinstance(box,dict) else {}
+    if box.get("status")!="OK":
+        box_line="   آخرین باکس SMC ارز در 15m: ناموجود"
+    else:
+        bias=int(box.get("bias",0) or 0)
+        box_direction="BUY" if bias>0 else "SELL" if bias<0 else "N/A"
+        box_icon="🟢" if bias>0 else "🔴" if bias<0 else "⚪"
+        kind="داخلی" if box.get("kind")=="internal" else "سوئینگ"
+        created=int(box.get("created_time",0) or 0)
+        created_text=(
+            datetime.fromtimestamp(created/1000,tz=timezone.utc)
+            .astimezone(REPORT_TZ).strftime("%Y-%m-%d %H:%M")
+            if created>0 else "N/A"
+        )
+        box_line=(
+            f"   آخرین باکس SMC ارز در 15m: {kind} {box_icon} {box_direction} | "
+            f"کف {fmt_price(box.get('low'))} | سقف {fmt_price(box.get('high'))} | "
+            f"زمان تشکیل {created_text} تهران"
+        )
+    return [rating_line,box_line]
+
 
 def market_metrics(symbol,ticker):
     """Closed-candle 1h metrics: rolling 24h change, last completed hour, and RSI(14)."""
@@ -1642,19 +1709,14 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
             metrics = market_metrics_text(symbol, tickers.get(symbol, {}))
             movement_text = fmt_change(movement) if movement is not None else "N/A"
             direction_icon = "🟢" if direction == "BUY" else "🔴" if direction == "SELL" else "⚪"
-            ratings = item.get("technical_rating_4h_at_signal", {})
-            ratings = ratings if isinstance(ratings, dict) else {}
-            rating_icons = {"BUY": "🟢", "SELL": "🔴", "NEUTRAL": "⚪", "N/A": "⚪"}
-            rating_text = (
-                f"TR 4H ارز {rating_icons.get(ratings.get('asset', 'N/A'), '⚪')} {ratings.get('asset', 'N/A')} | "
-                f"BTC {rating_icons.get(ratings.get('btc', 'N/A'), '⚪')} {ratings.get('btc', 'N/A')}"
-            )
+            extra_display = signal_extra_display_lines(item)
             source_text = basket_sources_text(item.get("basket_sources", []))
             lines.append(
                 f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | "
-                f"{metrics} | {rating_text} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
+                f"{metrics} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
                 f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}"
             )
+            lines.extend(extra_display)
     else:
         lines.extend(["", "━━ سیگنال‌های تأییدشده این چرخه ━━"])
         if not signals:
@@ -1669,6 +1731,7 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
                 f"قیمت صدور {fmt_price(item.get('signal_price'))}"
             )
             lines.extend(report_indicator_lines(symbol))
+            lines.extend(signal_extra_display_lines(item))
     return "\n".join(lines)
 
 def next_auto_report_number(now=None):
@@ -2146,7 +2209,8 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),
                 "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
                 "filter_trace":raw.get("filter_trace",{}),
-                "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"],raw.get("signal_time_ms")),
+                "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"],signal_time_ms),
+                "smc_box_15m_at_signal":signal_smc_box_15m(raw["symbol"],signal_time_ms),
                 "engine_id":engine_id,"engine_version":engine_version,
                 "six_hour_change":raw.get("six_hour_change"),"adx":raw.get("adx"),
                 "er":raw.get("er"),"adx_er_score":raw.get("adx_er_score"),
