@@ -37,6 +37,8 @@ jobs:
       - name: Check heartbeat, recover stalled runner, and prune old history
         env:
           GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         shell: bash
         run: |
           set -euo pipefail
@@ -46,6 +48,16 @@ jobs:
           heartbeat_issue=3
           live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"
           now_epoch="$(date -u +%s)"
+          telegram_alert() {
+            local message="$1"
+            if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+              curl --fail --silent --show-error -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+                --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+                --data-urlencode "text=$message" || echo "Telegram Guardian alert delivery failed"
+            else
+              echo "Telegram Guardian alert skipped: credentials are not configured."
+            fi
+          }
 
           # The live process updates this dedicated issue every 60 seconds.
           heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' || echo '{}')"
@@ -123,6 +135,7 @@ jobs:
           # A stale runner is cancelled before a replacement is dispatched.
           for run_id in "${stale_runs[@]}"; do
             echo "Cancelling stalled Scanner 5.1 run $run_id"
+            telegram_alert "🚨 Scanner 5.1 Guardian: اجرای زنده $run_id متوقف یا بدون heartbeat تشخیص داده شد؛ نگهبان آن را لغو و بازیابی می‌کند. جزئیات: $GITHUB_SERVER_URL/$repo/actions/runs/$run_id"
             gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
             for attempt in $(seq 1 30); do
               status="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.status' 2>/dev/null || echo unknown)"
@@ -176,3 +189,15 @@ jobs:
               gh api --method DELETE "repos/$repo/actions/runs/$run_id" || echo "Could not delete completed run $run_id"
             done
           done
+      - name: Send Telegram alert if Guardian itself fails
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        shell: bash
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl --fail --silent --show-error -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+              --data-urlencode "text=🚨 Scanner 5.1 Guardian خودش با خطا مواجه شد. بررسی اجرای نگهبان: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+          fi
