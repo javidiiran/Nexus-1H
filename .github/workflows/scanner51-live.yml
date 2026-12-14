@@ -98,3 +98,5 @@ jobs:
           path: scanner51-runtime.log
           if-no-files-found: warn
           retention-days: 3
+
+# Trigger a fresh Scanner 5.1 live session so the guardian replaces all older runs.
