@@ -1,17 +1,18 @@
 name: Scanner 5.1 Full Actions Cleanup
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/scanner51-cleanup.yml"
+  repository_dispatch:
+    types: [scanner51_refresh]
 permissions:
   actions: write
   contents: read
 jobs:
   cleanup:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    concurrency:
+      group: scanner51-full-cleanup
+      cancel-in-progress: true
     steps:
       - name: Cancel and remove every older Actions run, then restart Scanner 5.1
         env:
@@ -56,7 +57,7 @@ jobs:
               echo "WARNING: run $id is still $status; will not claim it was removed."
             fi
           done
-          remaining="$(gh api --paginate "repos/$repo/actions/runs?per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+          remaining="$(gh api --paginate "repos/$repo/actions/runs?per_page=100" --jq --arg current "$current" '[.workflow_runs[] | select((.id|tostring) != $current and .status != "completed")] | length')"
           echo "Remaining non-completed Actions runs before restart: $remaining"
           if [ "$remaining" -gt 0 ]; then
             echo "Some old runs could not be stopped; aborting restart to avoid parallel scanners."
