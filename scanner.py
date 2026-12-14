@@ -593,7 +593,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             return False
         for rows_name in ("movers", "adx_er", "daily_movers"):
             rows = side.get(rows_name)
-            if not isinstance(rows, list) or len(rows) != basket_size:
+            if not isinstance(rows, list) or len(rows) > basket_size:
                 return False
             symbols = []
             for row in rows:
@@ -617,7 +617,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             ("24H_MOVERS", "daily_movers"),
         ):
             rows = side.get(rows_name, [])
-            if not isinstance(rows, list) or len(rows) != basket_size:
+            if not isinstance(rows, list) or len(rows) > basket_size:
                 return False
             source_map = scoped.get(source_name, {})
             source_excluded = {
@@ -748,14 +748,9 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                     incomplete.append(
                         f"{direction}:{source}={len(rows[direction][source])}/{basket_size}"
                     )
-        if incomplete:
-            # Retry failed candidates on the next 15-second scan cycle, but do
-            # not withhold the valid members or stop either market engine.
-            failed = list(cache.get("failed", []))
-            pending = list(cache.get("pending", []))
-            cache["pending"] = list(dict.fromkeys(pending + failed))
-            cache["failed"] = []
-            cache["complete"] = False
+        # A short source basket is a diagnostic, not a global scan blocker.
+        # Bad-data symbols remain isolated; valid members in other sources
+        # and directions continue into the two directional scan baskets.
         state["directional_baskets"] = rows
         state["directional_baskets_bucket_start_ms"] = hour_bucket
         state["directional_baskets_snapshot_at_ms"] = int(time.time() * 1000)
@@ -833,13 +828,10 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     # Keep the original snapshot/entry clock stable during the UTC hour.
     # It is reset only in the refresh branch above when a new basket is published.
     state["directional_baskets_incomplete"] = incomplete_final
-    if incomplete_final:
-        state["basket_ready"] = False
-        state["directional_baskets_incomplete"] = incomplete_final
-        state["six_hour_universe_cache"] = cache
-        return cache, {}
+    # Publish partial but valid source baskets. A single symbol with missing
+    # candles/ticker/indicator data must never stop either directional engine.
     state["basket_ready"] = True
-    state["directional_baskets_incomplete"] = []
+    state["directional_baskets_incomplete"] = incomplete_final
 
     # Publish the same shared snapshot that both motors will receive.
     state["last_baskets"] = {
