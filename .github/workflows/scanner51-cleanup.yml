@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 25
     concurrency:
       group: scanner51-full-cleanup
-      cancel-in-progress: true
+      cancel-in-progress: false
     steps:
       - name: Cancel and remove every older Actions run, then restart Scanner 5.1
         env:
