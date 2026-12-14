@@ -18,6 +18,7 @@ on:
       - "scanner5_display.py"
       - "scanner5_continuous.py"
       - "requirements.txt"
+      - "tests/**"
 
 permissions:
   contents: read
@@ -61,7 +62,7 @@ jobs:
             if [ -n "$run_sha" ] && [ "$run_sha" != "$main_sha" ]; then
               changed_runtime_files="$(gh api "repos/$repo/compare/$run_sha...$main_sha" --jq '.files[].filename' 2>/dev/null || true)"
               case "$changed_runtime_files" in
-                *scanner.py*|*scanner5_engine.py*|*scanner5_continuous.py*|*scanner5_display.py*|*.github/workflows/scanner51-live.yml*|*.github/workflows/scanner51-manager.yml*|*requirements.txt*)
+                *scanner.py*|*scanner5_engine.py*|*scanner5_continuous.py*|*scanner5_display.py*|*.github/workflows/scanner51-live.yml*|*.github/workflows/scanner51-manager.yml*|*requirements.txt*|*tests/*)
                   echo "Runner $run_id uses outdated scanner code ($run_sha); replacing it with main ($main_sha)."
                   stale_runs+=("$run_id")
                   continue
