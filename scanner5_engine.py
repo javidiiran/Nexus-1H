@@ -15,6 +15,7 @@ BASKET_SIZE = 10
 SIX_HOUR_MS = 6 * 60 * 60 * 1000
 SIX_HOUR_BATCH_SIZE = 6
 SIX_HOUR_CACHE_RETRIES = 3
+MACD_MIN_CANDLES = 35  # EMA(26) plus signal EMA(9)
 STAGES = ("macd_signal_slope_15m", "macd_signal_slope_5m", "macd_signal_slope_1m")
 STAGE_LABELS = {
     "macd_signal_slope_15m": "۱) هم‌جهتی شیب خط سیگنال MACD پانزده‌دقیقه‌ای",
@@ -650,6 +651,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         error = None
         try:
             candles = sc.fetch_candles(symbol, "15m")
+            if len(candles) < MACD_MIN_CANDLES:
+                raise ValueError("insufficient 15m candles for MACD(12,26,9)")
             signal_line = _macd_signal_line_12_26_9(candles)
             if len(signal_line) < 2:
                 raise ValueError("insufficient 15m MACD signal-line data")
@@ -695,6 +698,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             error = None
             try:
                 candles = sc.fetch_candles(symbol, "5m")
+                if len(candles) < MACD_MIN_CANDLES:
+                    raise ValueError("insufficient 5m candles for MACD(12,26,9)")
                 line = _macd_signal_line_12_26_9(candles)
                 pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
                 if int(pattern_details.get("available_signal_line_values", 0) or 0) < 11:
@@ -761,6 +766,8 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         error = None
         try:
             candles = sc.fetch_candles(symbol, "1m")
+            if len(candles) < MACD_MIN_CANDLES:
+                raise ValueError("insufficient 1m candles for MACD(12,26,9)")
             line = _macd_signal_line_12_26_9(candles)
             pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
             if int(pattern_details.get("available_signal_line_values", 0) or 0) < 11:
