@@ -901,7 +901,7 @@ def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, share
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="scanner51-engine") as pool:
         futures = {
             pool.submit(invoke, engine_id): str(engine_id)
-            for engine_id in (1,):
+            for engine_id in (1,)
         }
         for future in as_completed(futures):
             key = futures[future]
