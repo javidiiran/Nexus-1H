@@ -63,5 +63,5 @@ jobs:
             echo "Some old runs could not be stopped; aborting restart to avoid parallel scanners."
             exit 1
           fi
-          gh workflow run scanner51-live.yml --ref main --repo "$repo"
-          echo "Dispatched one fresh Scanner 5.1 live run."
+          gh api --method POST "repos/$repo/actions/workflows/scanner51-live.yml/dispatches" -f ref=main
+          echo "Dispatched one fresh Scanner 5.1 live run through the GitHub Actions API."
