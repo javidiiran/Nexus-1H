@@ -2080,7 +2080,6 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         emitted = set(engine_state.get("emitted_cross_keys", []))
         signals = []
         gate_report=result.get("gate_report",{}) if isinstance(result.get("gate_report"),dict) else {}
-        scan_ends_ms=int(gate_report.get("scan_ends_ms") or 0)
         for raw in raw_signals:
             engine_version=raw.get("engine_version") or (ENGINE_VERSION_1)
             identity=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{engine_version}"

@@ -740,7 +740,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
         live_ticker = None
         signal_price = None
         price_error = None
-        if within_window and pattern and not error:
+        if unlimited and pattern and not error:
             try:
                 latest_tickers = sc.get_tickers(symbol)
                 live_ticker = latest_tickers.get(symbol, {})
@@ -752,11 +752,11 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
             # Refresh the timestamp after the live ticker request.
             confirmation_time_ms = int(time.time() * 1000)
             elapsed = max(0, confirmation_time_ms-entered_at_ms)
-            within_window = True
+            unlimited = True
 
         if error or price_error:
             stage_data_errors += 1
-        passed = within_window and pattern and not error and signal_price is not None
+        passed = unlimited and pattern and not error and signal_price is not None
         _stage_record(
             item, "macd_signal_slope_1m", passed,
             elapsed_ms=elapsed,
@@ -792,7 +792,7 @@ def _run_direction_cycle(state, tickers=None, shared_basket=None):
     )
     summary = {
         "report_version": "scanner51-three-stage-v1",
-        "gate": gate_report, "basket_size": len(basket),
+        "scan_mode": gate_report, "basket_size": len(basket),
         "mover_basket_size": len(mover_ranked),
         "adx_er_basket_size": len(adx_er_ranked),
         "six_hour_cache_complete": True,
