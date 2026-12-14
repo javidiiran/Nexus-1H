@@ -60,6 +60,6 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GH_TOKEN: ${{ github.token }}
-          GITHUB_ISSUE_NUMBER: "1"
+          GITHUB_ISSUE_NUMBER: "3"
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py

@@ -13,7 +13,7 @@ on:
     paths:
       - ".github/workflows/scanner51-live.yml"
       - ".github/workflows/scanner51-manager.yml"
-      - "scanner51_continuous.py"
+      - "scanner5_continuous.py"
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           live_workflow="scanner51-live.yml"
           manager_workflow="scanner51-manager.yml"
-          heartbeat_issue=1
+          heartbeat_issue=3
           live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"
           now_epoch="$(date -u +%s)"
 
