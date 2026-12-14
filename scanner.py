@@ -1701,7 +1701,7 @@ def build_message(signals, state, tickers, manual=False, basket=None, engine_id=
                     movement = (current-entry)/entry*100*(1 if direction == "BUY" else -1)
                     mark = "🟩" if movement > 0 else "🟥" if movement < 0 else "⬜"
             except Exception:
-                current, movement, mark = None, None, "⚪"
+                current, movement, mark = None, None, "⬜"
             metrics = market_metrics_text(symbol, tickers.get(symbol, {}))
             movement_text = fmt_change(movement) if movement is not None else "N/A"
             direction_icon = "🟢" if direction == "BUY" else "🔴" if direction == "SELL" else "⚪"
