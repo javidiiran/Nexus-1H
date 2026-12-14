@@ -7,7 +7,8 @@
 - A source-basket membership is not copied back into or used to mutate another source basket. Source-level exclusions and display remain scoped to the exact source and direction.
 - Sequential filters: 15m MACD signal-line slope → 5m MACD mixed-slope check once per unique directional scan membership, result persisted → 1m MACD mixed-slope check continuously, without a deadline.
 - Only passing members of a stage enter the next stage. Repeated source memberships merged into one downstream direction are evaluated once in that direction; the same symbol in the opposite direction has separate state and is evaluated separately.
-- All source baskets must be fully ranked before either downstream scan basket is published. Failed market-data fetches must not mark the universe cache complete; retry failed symbols after a cooldown and withhold both scans while any required source basket is incomplete.
+- Build each source basket from available valid data. A symbol with missing/invalid candles, ticker or indicator data is isolated and excluded for that cycle; valid symbols in every other source and direction continue scanning. A short source basket is reported as incomplete but never blocks the directional engines.
+- The universe refresh is complete for the cycle once every symbol has either valid metrics or has exhausted its current retries. Failed symbols are recorded and retried after cooldown; they do not hold up the scan.
 - Never substitute 24h change data into the 6h movers source basket.
 - No BTC cross/reversal, BTC initial rating, SMC gate, scan window, cross deadline, no-window session or 30-minute final-filter deadline.
 - Emit when 1m passes and a current last-trade price is available.
