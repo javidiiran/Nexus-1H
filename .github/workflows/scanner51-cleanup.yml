@@ -1,0 +1,65 @@
+name: Scanner 5.1 Full Actions Cleanup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/scanner51-cleanup.yml"
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Cancel and remove every older Actions run, then restart Scanner 5.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          current="$GITHUB_RUN_ID"
+          echo "Cleanup run is $current"
+          mapfile -t runs < <(
+            gh api --paginate "repos/$repo/actions/runs?per_page=100" --jq '.workflow_runs[] | select((.id|tostring) != env.CURRENT_RUN) | [.id,.status,.name] | @tsv' CURRENT_RUN="$current"
+          )
+          for row in "${runs[@]}"; do
+            id="$(cut -f1 <<< "$row")"
+            status="$(cut -f2 <<< "$row")"
+            name="$(cut -f3- <<< "$row")"
+            [ -n "$id" ] || continue
+            if [ "$status" != "completed" ]; then
+              echo "Canceling run $id ($status): $name"
+              gh api --method POST "repos/$repo/actions/runs/$id/cancel" || true
+              for attempt in $(seq 1 12); do
+                status="$(gh api "repos/$repo/actions/runs/$id" --jq '.status' 2>/dev/null || echo unknown)"
+                [ "$status" = "completed" ] && break
+                sleep 2
+              done
+              if [ "$status" != "completed" ]; then
+                echo "Force-canceling run $id"
+                gh api --method POST "repos/$repo/actions/runs/$id/force-cancel" || true
+                for attempt in $(seq 1 15); do
+                  status="$(gh api "repos/$repo/actions/runs/$id" --jq '.status' 2>/dev/null || echo unknown)"
+                  [ "$status" = "completed" ] && break
+                  sleep 2
+                done
+              fi
+            fi
+            if [ "$status" = "completed" ]; then
+              echo "Deleting run record $id"
+              gh api --method DELETE "repos/$repo/actions/runs/$id" || echo "Delete failed for $id"
+            else
+              echo "WARNING: run $id is still $status; will not claim it was removed."
+            fi
+          done
+          remaining="$(gh api --paginate "repos/$repo/actions/runs?per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+          echo "Remaining non-completed Actions runs before restart: $remaining"
+          if [ "$remaining" -gt 0 ]; then
+            echo "Some old runs could not be stopped; aborting restart to avoid parallel scanners."
+            exit 1
+          fi
+          gh workflow run scanner51-live.yml --ref main --repo "$repo"
+          echo "Dispatched one fresh Scanner 5.1 live run."
