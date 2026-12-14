@@ -45,9 +45,9 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertEqual([(x["symbol"],x["direction"]) for x in result[2]],
                          [("PF_BOTH","BUY"),("PF_BOTH","SELL")])
         self.assertEqual([x["symbol"] for x in result[0]["directional_scan_baskets"]["BUY"]],
-                         ["PF_BOTH"])
+                         ["PF_BOTH", "PF_BUY"])
         self.assertEqual([x["symbol"] for x in result[0]["directional_scan_baskets"]["SELL"]],
-                         ["PF_BOTH"])
+                         ["PF_BOTH", "PF_SELL"])
 
     def test_same_direction_source_duplicates_are_one_scan_membership(self):
         # Duplicate entries across all three initial baskets become one
