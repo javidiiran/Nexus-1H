@@ -508,47 +508,6 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
         else:
             movers, adx_er = [], []
 
-        if not movers and not adx_er:
-            old_side = previous.get(direction, {})
-            old_movers = old_side.get("movers", []) if isinstance(old_side, dict) else []
-            old_adx = old_side.get("adx_er", []) if isinstance(old_side, dict) else []
-            mover_excluded = excluded | set(
-                exclusions.get("6H_MOVERS", {}).get(direction, [])
-                if isinstance(exclusions.get("6H_MOVERS", {}), dict) else []
-            )
-            adx_excluded = excluded | set(
-                exclusions.get("6H_ADX_ER", {}).get(direction, [])
-                if isinstance(exclusions.get("6H_ADX_ER", {}), dict) else []
-            )
-            movers = [
-                (row["symbol"], float(row.get("six_hour_change") or 0.0), row)
-                for row in old_movers if isinstance(row, dict) and row.get("symbol")
-                and row["symbol"] not in mover_excluded
-            ]
-            adx_er = [
-                (row["symbol"], float(row.get("adx_er_score") or 0.0), {
-                    **row, "score": row.get("adx_er_score")
-                })
-                for row in old_adx if isinstance(row, dict) and row.get("symbol")
-                and row["symbol"] not in adx_excluded
-            ]
-
-        if not movers and not adx_er:
-            fallback = []
-            for symbol, ticker in (tickers or {}).items():
-                symbol = str(symbol).upper()
-                if symbol in excluded or not isinstance(ticker, dict):
-                    continue
-                change = ticker_change_24h(ticker)
-                if change is None:
-                    continue
-                if ((direction == "BUY" and change > 0)
-                        or (direction == "SELL" and change < 0)):
-                    fallback.append((symbol, change, {
-                        "six_hour_change": change, "bootstrap_24h": True,
-                    }))
-            fallback.sort(key=lambda item: item[1], reverse=(direction == "BUY"))
-            movers = fallback[:engine_module.BASKET_SIZE]
         daily_excluded = excluded | set(
             exclusions.get("24H_MOVERS", {}).get(direction, [])
             if isinstance(exclusions.get("24H_MOVERS", {}), dict) else []
@@ -707,6 +666,10 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 len(cache.get("pending", []) or []), len(cache.get("failed", []) or []),
                 int(cache.get("last_batch_errors", 0) or 0),
             )
+            if cache.get("failed") and not cache.get("pending"):
+                # Retry these symbols after the cache's cooldown on a later
+                # continuous cycle. Never publish or scan a partial universe.
+                break
             # A UTC-hour boundary crossed during a long initial build invalidates
             # the partial cache; restart collection for the newly active hour.
             latest_now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
@@ -715,6 +678,14 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 hour_bucket = latest_hour
                 cache = None
 
+        if not cache.get("complete"):
+            state["directional_baskets_incomplete"] = [
+                f"six_hour_cache pending={len(cache.get('pending', []) or [])} "
+                f"failed={len(cache.get('failed', []) or [])}"
+            ]
+            state["basket_ready"] = False
+            state["six_hour_universe_cache"] = cache
+            return cache, {}
         ranked = build_shared_directional_baskets(
             engine_module, cache, tickers,
             state.get("excluded_symbols", []),
@@ -858,8 +829,12 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     # It is reset only in the refresh branch above when a new basket is published.
     state["directional_baskets_incomplete"] = incomplete_final
     if incomplete_final:
-        cache["complete"] = False
+        state["basket_ready"] = False
+        state["directional_baskets_incomplete"] = incomplete_final
         state["six_hour_universe_cache"] = cache
+        return cache, {}
+    state["basket_ready"] = True
+    state["directional_baskets_incomplete"] = []
 
     # Publish the same shared snapshot that both motors will receive.
     state["last_baskets"] = {
@@ -2008,10 +1983,34 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         })
         save_state(state)
         return 1
+    if (not shared_cache.get("complete")
+            or not isinstance(directional_baskets, dict)
+            or not directional_baskets
+            or not state.get("basket_ready", False)):
+        state["basket_readiness_error"] = (
+            "Initial baskets are incomplete; BUY/SELL engines are withheld until "
+            "all three independent source baskets are complete."
+        )
+        _write_scan_diagnostics({
+            "schema_version": 1, "cycle_status": "basket_incomplete",
+            "tickers_available": bool(tickers),
+            "basket": {
+                "cache_complete": bool(shared_cache.get("complete")),
+                "cache_pending": len(shared_cache.get("pending", []) or []),
+                "cache_failed": len(shared_cache.get("failed", []) or []),
+                "incomplete_sources": list(state.get("directional_baskets_incomplete", []) or []),
+            },
+            "engines": {
+                "1": {"status": "not_started", "reason": "waiting for all initial baskets"},
+            },
+        })
+        save_state(state)
+        return 0
     state.pop("basket_readiness_error", None)
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
         "directional_baskets": directional_baskets,
+        "basket_ready": True,
         "basket_snapshot_at_ms": int(
             state.get("directional_baskets_snapshot_at_ms")
             or state.get("directional_baskets_bucket_start_ms")
