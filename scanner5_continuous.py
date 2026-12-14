@@ -283,6 +283,26 @@ class TelegramControl:
                 refresh_text=(datetime.fromtimestamp(refresh_ms/1000,tz=timezone.utc)
                               .astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
                               if refresh_ms else "نامشخص")
+                if action=="s5_baskets":
+                    scan_baskets=state.get("directional_scan_baskets",{})
+                    if isinstance(scan_baskets,dict):
+                        for scan_direction in ("BUY","SELL"):
+                            members=scan_baskets.get(scan_direction,[])
+                            members=members if isinstance(members,list) else []
+                            icon="🟢" if scan_direction=="BUY" else "🔴"
+                            lines=[
+                                f"━━ سبد نهایی اسکن {scan_direction} {icon} ━━",
+                                "هر نماد فقط یک‌بار در این جهت ثبت می‌شود؛ منشأ همه عضویت‌ها حفظ شده است.",
+                                f"تعداد نماد یکتا: {len(members)}",
+                            ]
+                            for position,member in enumerate(members,1):
+                                if not isinstance(member,dict): continue
+                                symbol=str(member.get("symbol","N/A")).upper()
+                                origins=" + ".join(member.get("basket_sources",[]) or [])
+                                lines.append(f"{position}. {symbol} | {origins or 'منشأ نامشخص'}")
+                            if not members:
+                                lines.append("هنوز سبد نهایی آماده نشده است.")
+                            self.api("sendMessage",{"chat_id":self.chat,"text":"\n".join(lines)})
                 groups=(
                     ("movers","سبد رشد/افت شش‌ساعته","مرتب‌سازی: BUY از بیشترین رشد، SELL از بیشترین افت"),
                     ("daily_movers","سبد رشد/افت روزانه ۲۴ساعته","مرتب‌سازی: BUY از بیشترین رشد روزانه، SELL از بیشترین افت روزانه"),
