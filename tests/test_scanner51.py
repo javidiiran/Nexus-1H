@@ -162,10 +162,21 @@ class Scanner51ArchitectureTests(unittest.TestCase):
         self.assertIn("ورودی ⚫ 9",message)
         self.assertIn("فیلتر سوم",message)
 
-    def test_failed_universe_fetch_is_not_marked_complete(self):
+    def test_failed_universe_symbols_are_isolated_and_retried(self):
         source=open(engine.__file__,encoding="utf-8").read()
-        self.assertIn('cache["complete"] = not pending and not cache["failed"]',source)
+        self.assertIn('cache["complete"] = not pending',source)
         self.assertIn('failed_retry_after_ms',source)
+        self.assertIn('if error:\\n                # Missing/invalid candles exclude this symbol for this cycle only.',source)
+        self.assertIn('new_entries[symbol].pop("macd_signal_slope_5m", None)',source)
+        self.assertIn('insufficient 15m MACD signal-line data',source)
+        self.assertIn('insufficient 5m MACD signal-line data',source)
+        self.assertIn('insufficient 1m MACD signal-line data',source)
+
+    def test_short_source_basket_does_not_block_valid_directional_scan(self):
+        source=open(scanner.__file__,encoding="utf-8").read()
+        self.assertIn('state["basket_ready"] = True',source)
+        self.assertIn('A short source basket is a diagnostic, not a global scan blocker.',source)
+        self.assertIn('len(rows) > basket_size',source)
 
 
 if __name__=="__main__":
