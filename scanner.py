@@ -635,16 +635,19 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
 
     both_ready = all(side_is_current(direction) for direction in ("BUY", "SELL"))
     published_hour = int(state.get("directional_baskets_bucket_start_ms", 0) or 0)
-    refresh_required = (not both_ready or published_hour != hour_bucket)
-
     cache = state.get("six_hour_universe_cache")
     cache = cache if isinstance(cache, dict) else None
     cache_hour = int(cache.get("refresh_bucket_start_ms", 0) or 0) if cache else 0
+    retry_due = bool(
+        cache and cache.get("failed")
+        and now_ms >= int(cache.get("failed_retry_after_ms", 0) or 0)
+    )
+    refresh_required = (not both_ready or published_hour != hour_bucket or retry_due)
 
     if refresh_required:
         if cache_hour != hour_bucket:
             cache = None
-        elif not both_ready and isinstance(cache, dict):
+        elif (not both_ready or retry_due) and isinstance(cache, dict):
             # A member became invalid/removed or a list became incomplete since
             # the previous cycle. Reconcile against the live exchange universe
             # now, then keep filling replacements before either engine can scan.
@@ -652,8 +655,8 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 {"six_hour_universe_cache": cache},
                 set(state.get("excluded_symbols", [])),
             )
-        # Do not start scanning on a partial first-startup/hourly cache.
-        # Keep collecting/retrying until every one of the four lists is complete.
+        # Drain the current universe once. Symbols with unusable market data
+        # are isolated in cache.failed; they do not hold up the remaining scan.
         while not isinstance(cache, dict) or not cache.get("complete"):
             builder_state = {"six_hour_universe_cache": cache}
             cache = engine_module._refresh_six_hour_universe(
