@@ -865,6 +865,27 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     all_signals, all_baskets, reports, gates = [], [], {}, {}
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     errors = []
+    source_sides = (
+        shared_basket.get("directional_baskets", {})
+        if isinstance(shared_basket, dict) else {}
+    )
+    downstream_baskets = {}
+    for direction in ("BUY", "SELL"):
+        source_side = source_sides.get(direction, {}) if isinstance(source_sides, dict) else {}
+        merged = _merge_directional_source_baskets(
+            source_side.get("movers", []) if isinstance(source_side, dict) else [],
+            source_side.get("adx_er", []) if isinstance(source_side, dict) else [],
+            source_side.get("daily_movers", []) if isinstance(source_side, dict) else [],
+        )
+        downstream_baskets[direction] = [
+            {
+                "symbol": symbol,
+                "direction": direction,
+                "basket_sources": list(item["sources"]),
+            }
+            for symbol, item in merged.items()
+        ]
+    state["directional_scan_baskets"] = downstream_baskets
     for direction in ("BUY", "SELL"):
         side = dict(shared_basket or {}); side["scan_direction"] = direction
         state, signals, basket, report, gate = _run_direction_cycle(state, tickers, side)
@@ -881,6 +902,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         "last_stage_to_signals": counts["macd_signal_slope_1m"]["passed"]==len(all_signals)}
     summary={"report_version":"scanner51-three-stage-v2","mode":"continuous_directional_baskets",
         "directions":reports,"gates":gates,"funnel":counts,"basket_size":len(all_baskets),
+        "directional_scan_basket_sizes": {
+            direction: len(rows) for direction, rows in downstream_baskets.items()
+        },
         "eligible_filter_input":counts["macd_signal_slope_15m"]["entered"],
         "final_pass":counts["macd_signal_slope_1m"]["passed"],"confirmed_signals":len(all_signals),
         "chain_checks":checks,"chain_valid":all(checks.values()),"data_error_symbols":sorted(set(errors)),
