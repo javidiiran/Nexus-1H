@@ -2286,7 +2286,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 engine_id=engine_id, status_report=status_report,
             )
             report_text=report_heading("automatic",engine_id,report_number)+"\n"+report_text
-            (archive_dir/"automatic-report.txt").write_text(report_text+"\\n",encoding="utf-8")
+            (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
             metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
                       "engine_version":ENGINE_VERSION_1,
                       "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
