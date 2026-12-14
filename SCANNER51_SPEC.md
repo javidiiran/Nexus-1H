@@ -12,6 +12,6 @@
 - Never substitute 24h change data into the 6h movers source basket.
 - No BTC cross/reversal, BTC initial rating, SMC gate, scan window, cross deadline, no-window session or 30-minute final-filter deadline.
 - Emit when 1m passes and a current last-trade price is available.
-- Every signal lists all source baskets containing the symbol in that direction.\n- Every automatic, pending and manual signal display includes informational (non-gating) 4h Overall Technical Rating for the signal asset and BTC, with alignment relative to the signal direction, plus the latest active internal/swing SMC order block for that asset on 15m (direction, zone bounds and creation time). Missing display data is shown as N/A and never blocks or rejects a signal.
+- Every signal lists all source baskets containing the symbol in that direction.\n- Every automatic, pending and manual signal display includes informational (non-gating) 4h Overall Technical Rating for the signal asset and BTC, with alignment relative to the signal direction, plus the latest formed internal/swing SMC order block for that asset on 15m (direction, zone bounds, creation time and whether it remains active). Missing display data is shown as N/A and never blocks or rejects a signal.
 - Keep automatic/manual/23:50 Tehran aggregate reports, daily numbering, Telegram controls, charts, archives, Guardian manager, Futures-only operation and no order placement.
 - Independent state namespace: scanner51_v1.
