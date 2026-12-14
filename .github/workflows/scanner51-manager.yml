@@ -117,6 +117,17 @@ jobs:
             fi
           done
 
+          # Any confirmed no-scan condition must use the same full cleanup path
+          # as the Telegram refresh button. The cleanup workflow cancels/deletes old
+          # Actions run records, preserves scanner data/reports, then starts one fresh run.
+          if [ "${#stale_runs[@]}" -gt 0 ]; then
+            echo "Guardian detected a stalled/no-scan condition; dispatching full cleanup."
+            telegram_alert "🚨 Scanner 5.1 Guardian: عدم اسکن تشخیص داده شد. پاک‌سازی کامل اجراهای قدیمی و راه‌اندازی مجدد خودکار آغاز شد."
+            gh api --method POST "repos/$repo/dispatches" -f event_type=scanner51_refresh
+            echo "Full cleanup dispatched; exiting so cleanup can replace this manager and old runners."
+            exit 0
+          fi
+
           # A stale runner is cancelled before a replacement is dispatched.
           for run_id in "${stale_runs[@]}"; do
             echo "Cancelling stalled Scanner 5.1 run $run_id"
@@ -170,9 +181,14 @@ jobs:
 
           in_progress_count="$(gh api --paginate "$live_runs_api" --jq '[.workflow_runs[] | select(.status == "in_progress")] | length')"
           queued_count="$(gh api --paginate "$live_runs_api" --jq '[.workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending")] | length')"
-          if [ "$in_progress_count" -eq 0 ] && [ "$queued_count" -eq 0 ]; then
-            echo "No active or queued Scanner 5.1 session found; starting one on main."
-            gh workflow run "$live_workflow" --ref main --repo "$repo"
+          cleanup_runs_api="repos/$repo/actions/workflows/scanner51-cleanup.yml/runs?per_page=20"
+          cleanup_active="$(gh api --paginate "$cleanup_runs_api" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+          if [ "$in_progress_count" -eq 0 ] && [ "$queued_count" -eq 0 ] && [ "$cleanup_active" -eq 0 ]; then
+            echo "No active or queued Scanner 5.1 scan and no cleanup is running; dispatching full cleanup/restart."
+            telegram_alert "🚨 Scanner 5.1 Guardian: هیچ اجرای فعال اسکن پیدا نشد؛ پاک‌سازی کامل و شروع اجرای تازه آغاز شد."
+            gh api --method POST "repos/$repo/dispatches" -f event_type=scanner51_refresh
+          elif [ "$cleanup_active" -gt 0 ]; then
+            echo "Full cleanup is already running; Guardian will not start a parallel cleanup or scanner."
           else
             echo "Single-run policy checked: $in_progress_count active, $queued_count queued; newest run retained."
           fi
