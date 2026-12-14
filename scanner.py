@@ -2164,7 +2164,7 @@ if __name__=="__main__":
     try:
         if a.telegram_test:
             stamp=datetime.now(REPORT_TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
-            message=("🧪 گزارش آزمایشی اتصال تلگرام — Scanner 5.1\\n"
+            message=("🧪 گزارش آزمایشی اتصال تلگرام — Scanner 5.1\n"
                      "وضعیت: پیام آزمایشی ارسال شد.\\n"
                      "دکمه‌های کنترلی اسکنر به همین پیام پیوست شده‌اند.\\n"
                      f"زمان: {stamp}")
