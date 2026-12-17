@@ -378,11 +378,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
             return zone
         with patch("nexus.engine2._hourly_swing_zone", side_effect=wrong_shape):
             item = _asset_score(asset, 1_000_000)
-        self.assertFalse(item["eligible"])
-        self.assertIn(
-            "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
-            item["rejection_reasons"],
-        )
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
+        self.assertEqual(item["discovery_setup"]["zone"]["pivot_shape"], "higher_high")
 
     def test_pivot_zone_tolerance_is_calibrated(self):
         self.assertEqual(PIVOT_ZONE_TOLERANCE_ATR, 0.20)
@@ -396,12 +393,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
             return zone
         with patch("nexus.engine2._hourly_swing_zone", side_effect=detached_shape):
             item = _asset_score(asset, 1_000_000)
-        self.assertFalse(item["eligible"])
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
         self.assertFalse(item["discovery_setup"]["zone"]["pivot_sequence_in_selected_zone"])
-        self.assertIn(
-            "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
-            item["rejection_reasons"],
-        )
 
     def test_daily_adx_er_is_the_primary_rank_key_after_hard_gates(self):
         strong_daily = candidate("PF_DAILYUSD", "bullish", er=0.85, score=25)
@@ -570,7 +563,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
-        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "multi_day_1h_clustered_swing_zone")
+        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "1h_primary_multi_day_support_resistance_zone")
         self.assertIn("secondary ranking confluence only",
                       result["selection_policy"]["timeframe_15m_policy"])
 

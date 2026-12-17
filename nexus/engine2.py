@@ -957,34 +957,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     market = zone.get("market_indicators") or {}
     shape = zone.get("pivot_shape") if zone_ok else None
     trigger_data = market
-    swing_points = 0.0
-    if shape in ("higher_low", "lower_high"):
-        swing_points += 2.0
-    if _number(zone.get("touch_count")) is not None:
-        swing_points += min(2.0, float(zone.get("touch_count")) * 0.5)
-    if micro_zone.get("qualified"):
-        swing_points += 1.0
-    if market.get("rsi_pivot_divergence") is True:
-        swing_points += 1.0
-    swing_points = min(6.0, swing_points)
-
-    # In the 20-symbol hourly sample, RSI pivot divergence added modest value;
-    # Donchian/Bollinger extremes were weaker than the confirmed-zone gate.
-    # Keep them as diagnostics rather than letting them inflate candidate ranks.
+    # Zone structure/rejection/volume are already scored once inside zone_score.
+    # Only genuinely separate lower-TF confluence may add a small tie-breaker.
+    swing_points = 1.5 if micro_zone.get("qualified") else 0.0
     structure_points = 0.0
     relative_volume = _number(market.get("relative_volume_3_vs_previous_20"))
-    if relative_volume is not None and relative_volume >= 1.30:
-        structure_points += 0.5
-    if market.get("rsi_pivot_divergence") is True:
-        structure_points += 1.5
-    if _number(zone.get("average_rejection_atr")) is not None:
-        structure_points += min(2.0, max(0.0, float(zone["average_rejection_atr"])) * 0.8)
-    if zone.get("touch_count", 0) >= 2:
-        structure_points += 1.0
-    zone_poc_distance = _number(market.get("zone_vs_volume_poc_atr"))
-    if zone_poc_distance is not None and abs(zone_poc_distance) <= 0.50:
-        structure_points += 0.5
-    structure_points = min(8.0, structure_points)
+    zone_poc_distance = _number(market.get("zone_to_profile_distance_atr"))
 
     liquidity_points = (
         2.0 * log1p(max(0.0, quote_volume)) / log1p(max_quote_volume)
@@ -1100,7 +1078,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "zone": zone,
             "swing_trigger": trigger,
             "micro_timeframe_confirmation": micro_zone,
-            "requires_4h_confirmation": True,
+            "requires_4h_confirmation": False,
             "entry_timeframe_owner": "engine3",
         },
         "entry_setup": {
@@ -1402,17 +1380,17 @@ class TrendIntelligenceEngine:
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
-                "discovery_timeframe": "multi_day_1h_clustered_swing_zone",
-                "confirmation_timeframe": "1h_swing_zone",
+                "discovery_timeframe": "1h_primary_multi_day_support_resistance_zone",
+                "confirmation_timeframe": "1h_zone_quality_and_location",
                 "asset_4h_role": "soft_ranking_confluence_only",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
                     "BTC_1H_direction_and_stage_market_permission_only",
                     "asset_4h_directional_confluence_soft_score",
-                    "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
+                    "1h_multi_factor_zone_within_0.85_ATR_and_score_at_least_34",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
-                    "daily_mover_top10_same_direction_gold_priority_then_daily_ADX_ER_top10_purple_priority",
+                    "same_direction_daily_return_top10_first_then_daily_ADX_ER_top10_second",
                     "6h_ADX_ER_then_1h_multi_day_ER_24h_72h_168h",
                     "1h_zone_quality_freshness_and_trend_strength",
                     "pivot_sequence_Bollinger_Donchian_anchored_VWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
@@ -1429,7 +1407,7 @@ class TrendIntelligenceEngine:
                     "6h_adx_er_secondary_rank_key": "lexicographic_second",
                     "1h_multi_day_er_third_rank_key": "lexicographic_third",
                     "daily_6h_1h_adx_and_multi_day_er_24h_72h_168h": 47,
-                    "multi_day_1h_zone_quality": 12,
+                    "1h_multi_factor_zone_quality": 12,
                     "multi_day_1h_zone_freshness": 6,
                     "1h_4h_trend_alignment": 8,
                     "directional_di_confirmation": 3,
@@ -1439,7 +1417,7 @@ class TrendIntelligenceEngine:
                     "market_indicator_confluence": 8,
                     "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
-                "note": "New candidates require BTC 1H direction/stage permission and an active reacted multi-day 1h support/resistance test within 0.35 ATR. Asset 4h direction is soft ranking confluence only and cannot exclude a candidate. No local 1h reversal trigger is required in Engine 2. 1h price/MACD/RSI/DI readings are diagnostic only; Engine 3 owns final entry confirmation. BTC 1h level/reversal is a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates.",
+                "note": "Engine 2 discovery is defined on 1h OHLCV only: a multi-day support zone in bullish BTC-1h permission or resistance zone in bearish permission, scored by independent structure, supply/demand displacement, approximate OHLCV volume profile, anchored VWAP, Fibonacci and reaction/volume groups. A zone must be within 0.85 ATR and score >=34; no 15m/30m or local reversal trigger is an admission gate. Same-direction daily return top-10 ranks first, daily ADX+directional ER top-10 ranks second; both are applied only after the 1h location gate. Engine 3 owns entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -1454,7 +1432,7 @@ class TrendIntelligenceEngine:
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_continuation_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission, an active multi-day 1h support/resistance cluster. No local 1h reversal trigger is required; ADX/ER and smoothness only rank eligible assets.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission and the primary 1h multi-factor support/resistance zone gate. Daily return top-10 and daily ADX+ER rank only already eligible assets; no lower-timeframe or entry trigger is required.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
@@ -1465,7 +1443,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 2 supplies candidates in the BTC-1H permitted direction only at an active multi-day 1h resistance/support zone; asset 4h direction is soft confluence. It does not wait for a local 1h reversal trigger; Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
+                "instruction": "Engine 2 supplies candidates only from qualified 1h support/resistance zones in the BTC-1H permitted direction. 4h, 15m and 30m are optional confluence only. Engine 3 owns final entry confirmation.",
                 "candidate_symbols": [item["symbol"] for item in selected],
                 "wave2_review_symbols": [],
             },
