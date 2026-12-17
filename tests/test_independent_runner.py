@@ -1613,6 +1613,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
         self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
+        archive_writes = [
+            call for call in save.call_args_list
+            if call.args and call.args[0] == "data/engine3_signal_archive.json"
+        ]
+        self.assertEqual(len(archive_writes), 2)
+        self.assertTrue(all(call.kwargs.get("compress") is True for call in archive_writes))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1736,12 +1742,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "direction": "bearish",
             "signal_at": "2026-12-15T12:00:00+00:00",
         }]
-        delivered = _deliver_pending_signal_events(events, "token", "owner/repo")
+        delivered = _deliver_pending_signal_events(
+            events, "token", "owner/repo", "archive-cleared-marker"
+        )
         self.assertEqual(delivered, 1)
         self.assertEqual(events[0]["delivery_status"], "delivered")
         self.assertIsNotNone(events[0]["delivered_at"])
         self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
+        self.assertTrue(save.call_args.kwargs["compress"])
+        self.assertEqual(save.call_args.args[1]["cleared_at"], "archive-cleared-marker")
 
 
     def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
