@@ -286,15 +286,15 @@ def build_entry_report(
     market_context: dict[str, Any] | None = None,
 ) -> str:
     plans = list(result.get("plans") or [])
-    daily = (((market_context or {}).get("btc") or {}).get("daily_trend") or {})
-    daily_direction = {"bullish": "صعودی", "bearish": "نزولی",
-                       "neutral": "خنثی", "صعودی": "صعودی", "نزولی": "نزولی"}.get(
-                           daily.get("direction"), "نامشخص")
+    btc_hourly = (((((market_context or {}).get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    hourly_direction = {"bullish": "صعودی", "bearish": "نزولی",
+                        "neutral": "خنثی", "صعودی": "صعودی", "نزولی": "نزولی"}.get(
+                            btc_hourly.get("direction"), "نامشخص")
     lines = build_market_context_header(market_context, six_tf) + [
         "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
         f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
-        f"جهت یک‌ساعته BTC: {daily_direction} | صدور سیگنال فقط به سه تأیید ۱۵M، ۵M و یک‌دقیقه، به‌علاوه هم‌جهتی نهایی BTC وابسته است.",
+        f"جهت یک‌ساعته BTC: {hourly_direction} | صدور سیگنال فقط به سه تأیید ۱۵M، ۵M و یک‌دقیقه، به‌علاوه هم‌جهتی نهایی BTC وابسته است.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
         "با بسته‌شدن تریگر ۱۵M، ارز وارد سبد تأیید یک‌ساعته می‌شود؛ در این مهلت فقط هم‌جهتی ۵M و تأیید یک‌دقیقه بررسی می‌شوند. پس از تکمیل هر دو، فقط جهت یک‌ساعته BTC کنترل و سیگنال فوراً صادر می‌شود؛ پایان مهلت یک‌ساعته سبد را می‌بندد.",
         "حد ضرر ۱۵دقیقه و اهداف ساختاری ۱ساعته در صورت موجود بودن محاسبه و گزارش می‌شوند؛ نبود یا نامعتبر بودن آن‌ها شرط رد سیگنال نیست. نسبت سود به ریسک و زیان مارجین در 10x نیز فقط اطلاعاتی‌اند؛ شرط ورود لمس محدوده برنامه‌ریزی نیست.",
