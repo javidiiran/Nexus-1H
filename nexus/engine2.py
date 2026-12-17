@@ -1138,7 +1138,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2 discovery: BTC daily gate, 1h/4h trend and multi-day 1h S/R zones."""
+    """Engine 2 discovery: BTC 1h gate, asset 1h/4h trend and multi-day 1h S/R zones."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -1374,7 +1374,7 @@ class TrendIntelligenceEngine:
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
-                    "BTC_daily_direction_and_stage_gate_plus_asset_4h_direction_alignment",
+                    "BTC_1h_direction_and_stage_gate_plus_asset_4h_direction_alignment",
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
