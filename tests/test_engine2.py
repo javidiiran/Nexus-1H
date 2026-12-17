@@ -428,7 +428,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         asset["timeframes"]["4h"]["direction"] = "bearish"
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
-        self.assertIn("4h_does_not_confirm_btc_daily_direction", item["rejection_reasons"])
+        self.assertIn("4h_does_not_confirm_btc_1h_direction", item["rejection_reasons"])
 
     def test_hourly_reversal_is_not_an_engine2_admission_gate(self):
         asset = candidate()
@@ -504,10 +504,10 @@ class Engine2DiscoveryTests(unittest.TestCase):
             item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
 
-    def test_countertrend_1h_correction_is_scanned_when_4h_confirms_btc_daily_side(self):
+    def test_countertrend_1h_correction_is_scanned_when_4h_confirms_btc_hourly_side(self):
         asset = candidate(direction="bearish")
         # A bullish 1h correction must remain discoverable for a bearish setup
-        # when the 4h structure still confirms the BTC daily bearish regime.
+        # when the 4h structure still confirms the BTC 1h bearish regime.
         asset["timeframes"]["1h"]["direction"] = "bullish"
         reversal = {
             "qualified": True,
