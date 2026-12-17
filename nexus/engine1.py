@@ -777,7 +777,6 @@ class MarketIntelligenceEngine:
         btc_regime = analyze_btc_market_regime(btc1, btc4)
         btc_state["regime_analysis"] = btc_regime
         btc_regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
-        btc_regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
         btc_scan_direction = btc_regime_1h.get("direction")
         btc_scan_stage = btc_regime_1h.get("stage")
         swing_scan_symbols = []
