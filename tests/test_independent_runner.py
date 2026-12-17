@@ -140,6 +140,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(result["price_check_status"], "inside_original_1h_swing_box")
         asset["last_price"] = 102.5
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
+        unavailable = _swing_persistence_setup(None, "bullish", stored)
+        self.assertIsNotNone(unavailable)
+        self.assertEqual(unavailable["price_check_status"], "unavailable_preserved")
 
 
     @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
