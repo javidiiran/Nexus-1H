@@ -131,12 +131,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         stored = {
             "allowed_price_box_low": 100.0,
             "allowed_price_box_high": 102.0,
-            "pivot_timeframe": "1h",
+            "pivot_timeframe": "engine3",
             "price_box_atr_timeframe": "1h",
         }
         result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
-        self.assertEqual(result["pivot_timeframe"], "1h")
+        self.assertEqual(result["pivot_timeframe"], "engine3")
         self.assertEqual(result["price_check_status"], "inside_original_1h_swing_box")
         asset["last_price"] = 102.5
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
@@ -398,7 +398,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "late_or_extended": False, "range_like": False,
             }},
             "assets": {"PF_KEEPUSD": {"last_price": 100.0, "timeframes": {
-                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+                "1h": {"direction": "bearish"}, "4h": {"direction": "neutral"},
             }}},
         }
         evaluation = {
@@ -834,18 +834,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
     })
     @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
     @patch("nexus.independent_runner.MarketIntelligenceEngine")
-    def test_engine1_notifies_actual_hourly_direction_change_without_touching_filters(
+    def test_engine1_silently_tracks_hourly_direction_change_without_telegram_notice(
         self, engine_class, direction, summary, load, save, send, dispatch
     ):
         engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
         run_engine1_cycle("token", "owner/repo")
-        send.assert_called_once()
-        message = send.call_args.args[0]
-        self.assertIn("جهت قبلی BTC: صعودی ← جهت جدید: نزولی", message)
-        self.assertIn("این اعلان فقط اطلاع‌رسانی تغییر جهت یک‌ساعته BTC است", message)
+        send.assert_not_called()
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
+        self.assertEqual(state_writes[-1]["automatic_telegram_reports"], "disabled")
         dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False)
 
     @patch("nexus.independent_runner.requests.post")
