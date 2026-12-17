@@ -271,7 +271,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         # ATR-scaled box. Slightly wider in high-volatility conditions, capped.
         # Directional retest boxes are asymmetric: support spans above a swing low,
         # resistance spans below a swing high. A small ATR buffer protects the wick.
-        inward_width = max(0.35*atr, min(0.65*atr, 0.0050*price))
+        inward_width = max(0.45*atr, min(0.85*atr, 0.0075*price))
         outward_buffer = 0.12*atr
         if side == "low":
             low_box, high_box = level-outward_buffer, level+inward_width
@@ -363,7 +363,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "confirmed_pivot_count": len(points),
                 "lookback_hours": len(window),
             },
-            "reason": None if inside else "price_outside_swing_box",
+            "price_position": "inside_box" if inside else "above_box" if price > high_box else "below_box",\n            "reason": None if inside else (\n                "price_above_support_box" if side == "low" and price > high_box else\n                "price_below_support_box" if side == "low" else\n                "price_below_resistance_box" if price < low_box else\n                "price_above_resistance_box"\n            ),
         }
         if inside:
             candidates.append(zone_record)
