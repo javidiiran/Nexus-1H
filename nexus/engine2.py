@@ -417,7 +417,38 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         activity_score = 5.0 * _clamp((relative_volume or 0.0)/1.8)
         reaction_score = rejection_score + activity_score
 
-        total_zone_score = structure_score + supply_demand_score + confluence_score + reaction_score
+        # RSI divergence is an independent momentum clue at this exact zone.
+        # It is a small ranking bonus only; it can never create a zone or veto one.
+        cluster_pivots = sorted(cluster["pivots"], key=lambda row: row["index"])
+        rsi_previous = rsi_latest = None
+        rsi_pivot_divergence = False
+        if len(cluster_pivots) >= 2:
+            previous_pivot, latest_pivot = cluster_pivots[-2], cluster_pivots[-1]
+            previous_closes = [
+                row["close"] for row in candles[:window_start + previous_pivot["index"] + 1]
+            ]
+            latest_closes = [
+                row["close"] for row in candles[:window_start + latest_pivot["index"] + 1]
+            ]
+            rsi_previous = _e2_rsi(previous_closes, 14)
+            rsi_latest = _e2_rsi(latest_closes, 14)
+            if rsi_previous is not None and rsi_latest is not None:
+                if side == "low":
+                    rsi_pivot_divergence = (
+                        latest_pivot["price"] < previous_pivot["price"] - 0.05*atr
+                        and rsi_latest >= rsi_previous + 2.5
+                    )
+                else:
+                    rsi_pivot_divergence = (
+                        latest_pivot["price"] > previous_pivot["price"] + 0.05*atr
+                        and rsi_latest <= rsi_previous - 2.5
+                    )
+        rsi_divergence_score = 4.0 if rsi_pivot_divergence else 0.0
+
+        total_zone_score = (
+            structure_score + supply_demand_score + confluence_score
+            + reaction_score + rsi_divergence_score
+        )
         # Score is normalized to 100. A zone needs structural evidence and at
         # least moderate independent confluence; trend/momentum cannot create it.
         total_zone_score = min(100.0, total_zone_score)
@@ -469,7 +500,9 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "bollinger_20_2_position": round(
                     (price-(sum(closes[-20:])/20-2*(sum((v-sum(closes[-20:])/20)**2 for v in closes[-20:])/20)**0.5)) /
                     max(1e-12,4*(sum((v-sum(closes[-20:])/20)**2 for v in closes[-20:])/20)**0.5),4),
-                "rsi_pivot_divergence": False,
+                "rsi_pivot_divergence": bool(rsi_pivot_divergence),
+                "rsi_previous_pivot": round(rsi_previous,3) if rsi_previous is not None else None,
+                "rsi_latest_pivot": round(rsi_latest,3) if rsi_latest is not None else None,
                 "pivot_sequence": shape,
                 "pivot_count_7d": len(pivots),
                 "lookback_hours": len(window),
@@ -480,6 +513,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                     "anchored_vwap": round(vwap_score,3),
                     "fibonacci": round(fib_score,3),
                     "reaction_and_volume": round(reaction_score,3),
+                    "rsi_divergence": round(rsi_divergence_score,3),
                 },
             },
         })
