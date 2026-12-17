@@ -412,7 +412,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
         # Reaction/volume behaviour is one validation group; RSI/MACD/DI do not
         # duplicate the structural evidence and are not hard admission gates.
-            rejection_score = 5.0 * _clamp(avg_reaction/1.5)
+        rejection_score = 5.0 * _clamp(avg_reaction/1.5)
         recent_volume = sum(volumes[-3:])/max(1,len(volumes[-3:]))
         baseline_volume = sum(volumes[-23:-3])/max(1,len(volumes[-23:-3]))
         relative_volume = recent_volume/baseline_volume if baseline_volume > 0 else None
