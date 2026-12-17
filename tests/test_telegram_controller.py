@@ -73,7 +73,7 @@ class TelegramControllerTests(unittest.TestCase):
         }
         put.return_value.status_code = 200
         put.return_value.json.return_value = {"content": {"sha": "empty-blob"}}
-        with patch("telegram_controller.GITHUB_TOKEN", "token"), \\
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
              patch("telegram_controller.REPO", "owner/repo"):
             self.assertEqual(clear_final_signal_archive(), 2)
 
