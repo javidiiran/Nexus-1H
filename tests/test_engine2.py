@@ -98,8 +98,7 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertIsNotNone(_e2_cmf(candles))
 
     def test_btc_1h_is_the_only_direction_permission(self):
-        gate=TrendIntelligenceEngine._btc_gate(make_context({}, "bearish")["btc"] | {})
-        # Full context is required because the BTC object is read from the context root.
+        # The gate reads BTC regime from the full Engine 1 context.
         gate=TrendIntelligenceEngine._btc_gate(make_context({}, "bearish"))
         self.assertEqual(gate["timeframe"],"1h")
         self.assertEqual(gate["direction"],"bearish")
