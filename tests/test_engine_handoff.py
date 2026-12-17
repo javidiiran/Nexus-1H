@@ -39,7 +39,11 @@ class EngineHandoffTests(unittest.TestCase):
                 "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": btc_stage == "late_or_extended",
                 "range_like": btc_stage in ("range_or_choppy", "range", "neutral"),
-            }},
+            }, "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                "status": "ok", "direction": btc_direction,
+                "stage": "middle" if btc_stage == "persistent" else btc_stage,
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 60 * 60 * 1000,
+            }}}},
             "assets": {"PF_TESTUSD": {
                 "symbol": "PF_TESTUSD", "last_price": price,
                 "daily_trend": {"direction": "bullish"},
