@@ -329,7 +329,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             price < zone_low - 0.25*atr if direction == "bullish"
             else price > zone_high + 0.25*atr
         )
-        if invalidated or wrong_side_of_zone or distance_atr > 0.85:
+        if invalidated or wrong_side_of_zone or distance_atr > 0.55:
             continue
 
         # Structural score: independent touches and actual post-pivot reaction.
@@ -439,6 +439,26 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "lower_low" if direction == "bullish" else
                 "lower_high" if latest["price"] < previous["price"] else "higher_high"
             )
+        rsi_divergence = False
+        same_side = sorted((row for row in pivots if row["type"] == side), key=lambda row: row["index"])
+        if len(same_side) >= 2:
+            previous_pivot, latest_pivot = same_side[-2], same_side[-1]
+            previous_rsi = _e2_rsi(closes[:previous_pivot["index"]+1], 14)
+            latest_rsi = _e2_rsi(closes[:latest_pivot["index"]+1], 14)
+            if previous_rsi is not None and latest_rsi is not None:
+                rsi_divergence = (
+                    latest_pivot["price"] < previous_pivot["price"] and latest_rsi > previous_rsi
+                    if direction == "bullish" else
+                    latest_pivot["price"] > previous_pivot["price"] and latest_rsi < previous_rsi
+                )
+        last_bar = window[-1]
+        liquidity_sweep = (
+            last_bar["low"] < level - 0.05*atr and last_bar["close"] > level
+            if direction == "bullish" else
+            last_bar["high"] > level + 0.05*atr and last_bar["close"] < level
+        )
+        reaction_score = min(10.0, reaction_score + (2.0 if liquidity_sweep else 0.0))
+        total_zone_score = min(100.0, total_zone_score + (2.0 if liquidity_sweep else 0.0))
         recency = 1.0 - min(1.0, age/144.0)
         candidates.append({
             "qualified": True, "timeframe": "1h", "location": location,
@@ -466,12 +486,13 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "relative_volume_3_vs_previous_20": round(relative_volume,4) if relative_volume is not None else None,
                 "average_rejection_atr": round(avg_reaction,4),
                 "equal_high_low_liquidity_pool": bool(equal_pool),
+                "liquidity_sweep_rejection": bool(liquidity_sweep),
                 "donchian_24_position": round(
                     (price-min(lows[-24:]))/max(1e-12,max(highs[-24:])-min(lows[-24:])),4),
                 "bollinger_20_2_position": round(
                     (price-(sum(closes[-20:])/20-2*(sum((v-sum(closes[-20:])/20)**2 for v in closes[-20:])/20)**0.5)) /
                     max(1e-12,4*(sum((v-sum(closes[-20:])/20)**2 for v in closes[-20:])/20)**0.5),4),
-                "rsi_pivot_divergence": False,
+                "rsi_pivot_divergence": bool(rsi_divergence),
                 "pivot_sequence": shape,
                 "pivot_count_7d": len(pivots),
                 "lookback_hours": len(window),
@@ -1478,7 +1499,7 @@ class TrendIntelligenceEngine:
                     "market_indicator_confluence": 8,
                     "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
-                "note": "New candidates require BTC 1H direction/stage permission and a multi-factor 1h support/resistance zone within 0.85 ATR with zone score >=28. Structural pivots, supply/demand displacement, approximate OHLCV volume profile, anchored VWAP, Fibonacci and reaction/volume are separate evidence groups. Candidate 4h direction and local 1h reversal are ranking/diagnostic only; Engine 3 owns entry confirmation. Same-direction top-10 daily movers rank first, daily ADX+ER top-10 rank second, after zone eligibility.",
+                "note": "New candidates require BTC 1H direction/stage permission and a multi-factor 1h support/resistance zone within 0.55 ATR with zone score >=28. Structural pivots, supply/demand displacement, approximate OHLCV volume profile, anchored VWAP, Fibonacci and reaction/volume are separate evidence groups. Candidate 4h direction and local 1h reversal are ranking/diagnostic only; Engine 3 owns entry confirmation. Same-direction top-10 daily movers rank first, daily ADX+ER top-10 rank second, after zone eligibility.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
