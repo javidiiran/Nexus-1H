@@ -292,7 +292,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         freshness_score = 10.0*_clamp(1.0-age/120.0)
         profile_prices = ([profile["poc"]] if profile.get("poc") is not None else []) + profile.get("hvn", [])
         profile_distance = min((abs(level-v)/atr for v in profile_prices), default=None)
-        volume_score = 14.0*_clamp(1.0-(profile_distance or 99.0)/0.9) if profile_distance is not None else 0.0
+        volume_score = 14.0*_clamp(1.0-profile_distance/0.9) if profile_distance is not None else 0.0
 
         # A nearby displacement origin strengthens a level but cannot create one.
         displacement = 0.0
@@ -317,7 +317,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         avwap = (sum(((x["high"]+x["low"]+x["close"])/3)*(x.get("volume") or 0.0)
                      for x in anchor_rows)/v_sum) if v_sum > 0 else None
         avwap_dist = abs(level-avwap)/atr if avwap is not None else None
-        vwap_score = 7.0*_clamp(1.0-(avwap_dist or 99.0)/1.0) if avwap_dist is not None else 0.0
+        vwap_score = 7.0*_clamp(1.0-avwap_dist/1.0) if avwap_dist is not None else 0.0
         fib_segment = window[max(0, points[-1]["index"]-72):points[-1]["index"]+1]
         fib = None
         if fib_segment:
@@ -328,7 +328,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 lo = min(x["low"] for x in fib_segment)
                 fib = lo+0.618*(level-lo)
         fib_dist = abs(level-fib)/atr if fib is not None else None
-        fib_score = 7.0*_clamp(1.0-(fib_dist or 99.0)/0.9) if fib_dist is not None else 0.0
+        fib_score = 7.0*_clamp(1.0-fib_dist/0.9) if fib_dist is not None else 0.0
 
         score = min(100.0, touch_score+reaction_score+freshness_score+volume_score+
                     displacement_score+vwap_score+fib_score)
