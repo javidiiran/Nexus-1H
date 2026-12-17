@@ -945,7 +945,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # stage stops new admissions but does not erase incumbents inside their 1H box.
     btc_regime = ((context.get("btc") or {}).get("regime_analysis") or {})
     btc_1h_profile = (btc_regime.get("timeframes") or {}).get("1h") or {}
-    hourly_direction = str(btc_1h_profile.get("direction") or "unknown").lower()
+    hourly_direction = str(
+        current_gate.get("direction") or btc_1h_profile.get("direction") or "unknown"
+    ).lower()
     previous_btc_context = (previous.get("market_context") or {}).get("btc") or {}
     previous_btc_1h = ((previous_btc_context.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     previous_hourly_direction = str(
