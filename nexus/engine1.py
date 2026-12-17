@@ -773,6 +773,10 @@ class MarketIntelligenceEngine:
             BTC_SYMBOL, btc1, btc4, btc_ret, btc_mom,
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
+        from .btc_regime import analyze_btc_market_regime
+        btc_regime = analyze_btc_market_regime(btc1, btc4)
+        btc_state["regime_analysis"] = btc_regime
+        btc_regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
         btc_regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
         btc_scan_direction = btc_regime_1h.get("direction")
         btc_scan_stage = btc_regime_1h.get("stage")
@@ -824,11 +828,8 @@ class MarketIntelligenceEngine:
                 }
                 asset["timeframes"]["15m"] = unavailable
                 asset["timeframes"]["30m"] = dict(unavailable)
-        # This multi-factor BTC regime is authoritative for the directional scan gate.
+        # The 1H BTC regime computed above is authoritative for the directional scan gate.
         # Legacy timeframe metrics remain as auxiliary market-breadth/report context.
-        from .btc_regime import analyze_btc_market_regime
-        btc_regime = analyze_btc_market_regime(btc1, btc4)
-        btc_state["regime_analysis"] = btc_regime
         btc_1h = btc_state["timeframes"].get("1h", {})
         btc_1h.update(_btc_1h_lifecycle_stage(btc_1h, btc_state.get("last_closed_price")))
         regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
