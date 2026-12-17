@@ -8,6 +8,7 @@ on:
       - "scripts/engine2_event_study.py"
       - "nexus/engine2.py"
       - "scripts/engine2_level_vs_trend_study.py"
+      - "scripts/engine2_five_indicator_score_study.py"
       - ".github/workflows/nexus-engine2-event-study.yml"
 
 permissions:
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   event-study:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,6 +37,13 @@ jobs:
         env:
           STUDY_LOOKBACK_HOURS: "240"
         run: python scripts/engine2_level_vs_trend_study.py
+      - name: Backtest five-indicator score and thresholds 50/60/70
+        env:
+          STUDY_LOOKBACK_HOURS: "720"
+          FEE_SIDE_BPS: "5"
+          SLIPPAGE_SIDE_BPS: "5"
+          FUNDING_8H_BPS: "1"
+        run: python scripts/engine2_five_indicator_score_study.py
       - name: Upload comparative study
         uses: actions/upload-artifact@v4
         with:
@@ -48,5 +56,12 @@ jobs:
         with:
           name: nexus-engine2-1h-event-study
           path: artifacts/engine2-event-study/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload five-indicator score study
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-engine2-five-indicator-score
+          path: artifacts/engine2-five-score/
           if-no-files-found: error
           retention-days: 30
