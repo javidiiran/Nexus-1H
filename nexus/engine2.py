@@ -491,7 +491,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     adx_er_score = 18.0*daily_adx_er+12.0*hourly_adx_er
     zone_score = 25.0*_clamp((zone.get("zone_score") or 0)/100.0)
     confirmation_score = 20.0*_clamp((reversal.get("confirmation_count") or 0)/4.0)
-    h1_confluence = 4.0 if h1.get("direction") == direction else 2.0 if not _directional(h1.get("direction")) else 0.0\n    h4_confluence = 4.0 if h4.get("direction") == direction else 2.0 if not _directional(h4.get("direction")) else 0.0\n    trend_confluence = h1_confluence + h4_confluence
+    h1_confluence = 4.0 if h1.get("direction") == direction else 2.0 if not _directional(h1.get("direction")) else 0.0
+    h4_confluence = 4.0 if h4.get("direction") == direction else 2.0 if not _directional(h4.get("direction")) else 0.0
+    trend_confluence = h1_confluence + h4_confluence
     liquidity_score = 5.0*(_clamp(log1p(max(0.0, quote_volume))/log1p(max_quote_volume)) if quote_volume and max_quote_volume > 0 else 0.0)
     ratings = (asset.get("technical_rating") or {}).get("ratings") or {}
     expected = "BULLISH" if direction == "bullish" else "BEARISH"
