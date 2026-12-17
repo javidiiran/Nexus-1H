@@ -294,7 +294,7 @@ def send_top20_candidates() -> None:
         for item in (document.get("active_candidates") or [])
     ]
     btc_snapshot = engine1_context.get("btc") or {}
-    btc_hourly = (((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    btc_hourly = ((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate_open = bool(gate.get("active"))
@@ -510,7 +510,7 @@ def send_entry_points_report() -> None:
 
     market_context = status.get("market_context") or {}
     btc_snapshot = market_context.get("btc") or {}
-    btc_hourly = (((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    btc_hourly = ((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate = status.get("btc_gate") or {}
