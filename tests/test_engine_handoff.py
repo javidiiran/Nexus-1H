@@ -75,7 +75,7 @@ class EngineHandoffTests(unittest.TestCase):
              patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result), \
              patch.object(runner, "send_telegram", return_value=True):
             runner.run_engine2_cycle("token", "owner/repo")
-        return saved[0][1]
+        return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
     def test_previous_unresolved_candidates_are_cleared_when_btc_gate_closes(self):
         old = candidate()
