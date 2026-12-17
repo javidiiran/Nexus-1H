@@ -261,6 +261,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
     profile = _approx_volume_profile(window)
     candidates = []
+    nearby_diagnostics = []
     for cluster in clusters:
         points = cluster["pivots"]
         level = cluster["mean"]
@@ -268,22 +269,26 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         if age < 2 or age > 120:
             continue
         # ATR-scaled box. Slightly wider in high-volatility conditions, capped.
-        half = max(0.16*atr, min(0.42*atr, 0.0035*price))
-        low_box, high_box = level-half, level+half
+        # Directional retest boxes are asymmetric: support spans above a swing low,
+        # resistance spans below a swing high. A small ATR buffer protects the wick.
+        inward_width = max(0.35*atr, min(0.65*atr, 0.0050*price))
+        outward_buffer = 0.12*atr
+        if side == "low":
+            low_box, high_box = level-outward_buffer, level+inward_width
+        else:
+            low_box, high_box = level-inward_width, level+outward_buffer
         if side == "low":
             invalidated = any(x["close"] < low_box-0.20*atr for x in window[points[-1]["index"]+1:])
             location = "1h_support"
             # Admission requires the live quote to be inside the actual ATR-scaled box.
             inside = low_box <= price <= high_box
-            wrong_side = price < low_box
-            distance = max(0.0, (price-high_box)/atr)
+            distance = max(0.0, (low_box-price)/atr if price < low_box else (price-high_box)/atr if price > high_box else 0.0)
         else:
             invalidated = any(x["close"] > high_box+0.20*atr for x in window[points[-1]["index"]+1:])
             location = "1h_resistance"
             inside = low_box <= price <= high_box
-            wrong_side = price > high_box
-            distance = max(0.0, (low_box-price)/atr)
-        if invalidated or wrong_side or not inside:
+            distance = max(0.0, (low_box-price)/atr if price < low_box else (price-high_box)/atr if price > high_box else 0.0)
+        if invalidated:
             continue
 
         avg_reaction = sum(x["reaction_atr"] for x in points)/len(points)
@@ -336,8 +341,8 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         # rejection, plus a minimum overall structural score.
         if score < 30.0 or (len(points) < 2 and avg_reaction < 1.15):
             continue
-        candidates.append({
-            "qualified": True, "timeframe": "1h", "location": location,
+        zone_record = {
+            "qualified": bool(inside), "timeframe": "1h", "location": location,
             "zone_low": low_box, "zone_high": high_box, "level": level,
             "pivot_price": level, "pivot_type": side,
             "pivot_shape": "clustered_swings" if len(points) > 1 else "single_confirmed_swing",
@@ -358,9 +363,17 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "confirmed_pivot_count": len(points),
                 "lookback_hours": len(window),
             },
-            "reason": None,
-        })
+            "reason": None if inside else "price_outside_swing_box",
+        }
+        if inside:
+            candidates.append(zone_record)
+        elif distance <= 1.0:
+            nearby_diagnostics.append(zone_record)
     if not candidates:
+        if nearby_diagnostics:
+            nearest = max(nearby_diagnostics, key=lambda x: x["selection_score"])
+            nearest["qualified"] = False
+            return nearest
         return {"qualified": False, "reason": "no_valid_1h_swing_zone_at_current_price"}
     return max(candidates, key=lambda x: x["selection_score"])
 
