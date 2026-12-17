@@ -212,6 +212,14 @@ def context(assets, direction="bullish"):
                        "trend_lifecycle_stage": "early", "trend_lifecycle_stage_fa": "ابتدای روند"},
                 "4h": {"status": "ok", "direction": direction},
             },
+            "regime_analysis": {
+                "status": "ok",
+                "timeframes": {"1h": {
+                    "status": "ok", "direction": direction, "stage": "early",
+                    "confidence": 82.0,
+                    "last_closed_candle_time": int(time.time() * 1000) - 60_000,
+                }},
+            },
              "daily_trend": {
                 "status": "ok", "direction": direction, "trend_stage": "persistent",
                 "last_closed_candle_time": int(time.time() * 1000) - 24 * 3600 * 1000,
@@ -443,34 +451,33 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertGreaterEqual(trigger["confirmation_count"], 2)
         self.assertTrue(trigger["qualified"], trigger)
 
-    def test_btc_permission_uses_daily_direction_and_asset_hourly_confirmation(self):
+    def test_btc_permission_uses_hourly_direction_and_asset_four_hour_confirmation(self):
         assets = {"PF_BUYUSD": candidate("PF_BUYUSD", "bullish"),
                   "PF_SELLUSD": candidate("PF_SELLUSD", "bearish")}
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context(assets, "bearish"))
         self.assertEqual(result["handoff_to_engine3"]["candidate_symbols"], ["PF_SELLUSD"])
-        self.assertEqual(result["btc_gate"]["timeframe"], "1d")
+        self.assertEqual(result["btc_gate"]["timeframe"], "1h")
 
-    def test_btc_daily_gate_is_not_overridden_by_opposite_hourly_regime(self):
+    def test_btc_hourly_gate_uses_1h_regime_even_when_daily_direction_opposes(self):
         data = context({"PF_TESTUSD": candidate(direction="bearish")}, "bearish")
-        data["btc"]["timeframes"]["1h"]["direction"] = "bullish"
-        data["btc"]["timeframes"]["4h"]["direction"] = "bullish"
-        data["btc"]["regime_analysis"] = {"timeframes": {
-            "1h": {"status": "ok", "direction": "bullish", "stage": "middle"},
+        data["btc"]["daily_trend"]["direction"] = "bearish"
+        data["btc"]["regime_analysis"] = {"status": "ok", "timeframes": {
+            "1h": {"status": "ok", "direction": "bullish", "stage": "middle",
+                  "confidence": 80.0, "last_closed_candle_time": int(time.time() * 1000) - 60_000},
             "4h": {"status": "ok", "direction": "bullish"},
         }}
         gate = TrendIntelligenceEngine._btc_gate(data)
         self.assertTrue(gate["active"], gate["rejection_reasons"])
-        self.assertEqual(gate["direction"], "bearish")
+        self.assertEqual(gate["direction"], "bullish")
         self.assertEqual(gate["timeframe"], "1d")
 
-    def test_btc_daily_late_or_range_stage_closes_new_selection_gate(self):
+    def test_btc_hourly_late_or_range_stage_closes_new_selection_gate(self):
         data = context({"PF_TESTUSD": candidate(direction="bullish")}, "bullish")
-        data["btc"]["daily_trend"]["trend_stage"] = "late_or_extended"
-        data["btc"]["daily_trend"]["late_or_extended"] = True
+        data["btc"]["regime_analysis"]["timeframes"]["1h"]["stage"] = "late"
         gate = TrendIntelligenceEngine._btc_gate(data)
         self.assertFalse(gate["active"])
-        self.assertIn("btc_daily_trend_is_late", gate["rejection_reasons"])
+        self.assertIn("btc_1h_trend_is_late", gate["rejection_reasons"])
 
     def test_output_is_capped_at_twenty_and_preserves_engine3_handoff(self):
         assets = {f"PF_{i:02d}USD": candidate(f"PF_{i:02d}USD") for i in range(25)}
