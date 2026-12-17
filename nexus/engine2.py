@@ -11,7 +11,7 @@ from typing import Any
 
 from .technical_ratings import TV_INTERVAL_COLUMNS
 
-SCHEMA_VERSION = "nexus.engine2.swing-zone.v2"
+SCHEMA_VERSION = "nexus.engine2.soft-zone-discovery.v3"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 
@@ -439,7 +439,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False, btc_timing: dict[str, Any] | None = None,
                  direction_override: str | None = None) -> dict[str, Any]:
-    """Gate by BTC 1H side, valid 1H box and modest turn confirmation; then rank."""
+    """Rank BTC-aligned 1H price areas; Engine 3 owns pivot and entry confirmation."""
     symbol = str(asset.get("symbol") or "UNKNOWN").upper()
     direction = direction_override if _directional(direction_override) else "unknown"
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
@@ -566,7 +566,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC 1H permission -> 1H swing box -> modest turn -> top-20 ranking."""
+    """Engine 2: BTC 1H permission -> soft 1H price-area discovery -> top-20 ranking."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -671,7 +671,7 @@ class TrendIntelligenceEngine:
                 zone_rejections[reason] = zone_rejections.get(reason, 0)+1
 
         return {
-            "schema_version": SCHEMA_VERSION, "engine": "btc_1h_swing_box_and_turn_ranker",
+            "schema_version": SCHEMA_VERSION, "engine": "btc_1h_soft_zone_discovery_ranker",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": btc_gate,
