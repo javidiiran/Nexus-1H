@@ -850,7 +850,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  direction_override: str | None = None) -> dict[str, Any]:
     """Discover assets at a qualified multi-day 1h S/R test.
 
-    BTC daily direction and the asset's 4h alignment define the permitted
+    BTC 1h direction and the asset's 4h alignment define the permitted
     continuation regime. A local 1h reversal trigger is deliberately not an
     Engine 2 admission gate; Engine 3 owns entry timing and confirmation.
     """
@@ -858,7 +858,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
     h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-    # Discovery direction comes from BTC daily permission. The asset's 1h
+    # Discovery direction comes from BTC 1h permission. The asset's 1h
     # direction is allowed to be countertrend: that is often the correction
     # leg we need to see reach its own S/R before reversing. Its 4h direction
     # remains the higher-timeframe directional confirmation.
@@ -876,9 +876,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
     if not _directional(direction):
-        rejects.append("no_permitted_daily_market_direction")
+        rejects.append("no_permitted_btc_1h_market_direction")
     if h4.get("direction") != direction:
-        rejects.append("4h_does_not_confirm_btc_daily_direction")
+        rejects.append("4h_does_not_confirm_btc_1h_direction")
     if price is None or price <= 0:
         rejects.append("live_price_unavailable")
 
@@ -1142,19 +1142,20 @@ class TrendIntelligenceEngine:
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
-        """Use BTC daily direction/stage as the sole market permission for new discovery."""
+        """Use BTC's closed 1H regime direction and lifecycle as market permission."""
         btc = context.get("btc") or {}
-        daily = btc.get("daily_trend") or {}
-        direction = str(daily.get("direction") or "unknown").lower()
-        stage = str(daily.get("trend_stage") or "unknown").lower()
+        regime = btc.get("regime_analysis") or {}
+        hourly = (regime.get("timeframes") or {}).get("1h") or {}
+        direction = str(hourly.get("direction") or "unknown").lower()
+        stage = str(hourly.get("stage") or "unknown").lower()
         reasons: list[str] = []
 
-        if daily.get("status") != "ok":
-            reasons.append("btc_daily_data_unavailable")
+        if regime.get("status") != "ok" or hourly.get("status") != "ok":
+            reasons.append("btc_1h_data_unavailable")
         if direction not in ("bullish", "bearish"):
-            reasons.append("btc_daily_has_no_directional_trend")
+            reasons.append("btc_1h_has_no_directional_trend")
 
-        last_closed = daily.get("last_closed_candle_time")
+        last_closed = hourly.get("last_closed_candle_time")
         try:
             stamp = float(last_closed)
             if stamp < 10_000_000_000:
@@ -1162,32 +1163,32 @@ class TrendIntelligenceEngine:
             age_ms = int(time.time() * 1000) - int(stamp)
         except (TypeError, ValueError, OverflowError):
             age_ms = None
-        if age_ms is None or age_ms < -5 * 60 * 1000 or age_ms > 48 * 3600 * 1000:
-            reasons.append("btc_daily_data_stale")
+        if age_ms is None or age_ms < -5 * 60 * 1000 or age_ms > 2 * 3600 * 1000:
+            reasons.append("btc_1h_data_stale")
 
-        if daily.get("late_or_extended") is True or stage in ("late", "late_or_extended"):
-            reasons.append("btc_daily_trend_is_late")
-        elif daily.get("range_like") is True or stage in ("range", "range_or_choppy", "neutral"):
-            reasons.append("btc_daily_is_neutral_or_range")
-        elif stage not in ("developing", "persistent"):
-            reasons.append("btc_daily_trend_stage_unavailable")
+        if stage == "late":
+            reasons.append("btc_1h_trend_is_late")
+        elif stage == "range":
+            reasons.append("btc_1h_is_neutral_or_range")
+        elif stage not in ("early", "middle"):
+            reasons.append("btc_1h_trend_stage_unavailable")
 
         reasons = list(dict.fromkeys(reasons))
         stage_fa = {
-            "developing": "ابتدای روند",
-            "persistent": "وسط روند",
-            "late_or_extended": "انتهای روند",
-            "range_or_choppy": "رنج",
-            "neutral": "خنثی",
+            "early": "ابتدای روند",
+            "middle": "وسط روند",
+            "late": "انتهای روند",
+            "range": "رنج",
+            "transition": "گذار",
         }.get(stage, "نامشخص")
-        consistency = _number(daily.get("directional_consistency_7d"))
+        confidence = _number(hourly.get("confidence"))
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
             "stage": stage,
             "stage_fa": stage_fa,
-            "confidence": round(consistency * 100.0, 1) if consistency is not None else None,
-            "timeframe": "1d",
+            "confidence": round(confidence, 1) if confidence is not None else None,
+            "timeframe": "1h",
             "last_closed_candle_time": last_closed,
             "rejection_reasons": reasons,
         }
@@ -1202,14 +1203,14 @@ class TrendIntelligenceEngine:
             tfs = asset.get("timeframes") or {}
             h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
             # Do not require the 1h correction leg to already point in the
-            # eventual trade direction. Scan it continuously; 4h confirms the            # BTC-daily side, while 1h OHLCV locates the correction/SR/trigger.
+            # eventual trade direction. Scan it continuously; 4h confirms the            # BTC-1h side, while 1h OHLCV locates the correction/SR/trigger.
             if h1.get("status") != "ok":
                 return "unknown"
             direction = h4.get("direction")
             return direction if _directional(direction) else "unknown"
 
         # Keep evaluating the full available universe on every Engine 1
-        # handoff. BTC daily direction still defines the permitted side, but
+        # handoff. BTC 1h direction still defines the permitted side, but
         # BTC's 1h level/timing state never pauses or throttles the coin scan.
         scoring_assets = {
             key: asset for key, asset in assets.items()
@@ -1220,7 +1221,7 @@ class TrendIntelligenceEngine:
         btc_zone = (
             _hourly_swing_zone(btc_asset, btc_direction)
             if gate_active and _directional(btc_direction)
-            else {"qualified": False, "reason": "btc_daily_direction_unavailable"}
+            else {"qualified": False, "reason": "btc_1h_direction_unavailable"}
         )
         btc_reversal = (
             _hourly_reversal(btc_asset, btc_direction, btc_zone)
@@ -1365,7 +1366,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "BTC daily direction is the market permission. Each candidate's 4h direction must match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY. No local 1h reversal trigger is required for discovery: price, MACD histogram, RSI slope and DI are diagnostics; 4h direction alignment provides trend continuation context and Engine 3 owns entry timing. 15m/30m swings and the remaining market indicators add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
+                "policy": "BTC 1h direction is the market permission. Each candidate's 4h direction must match BTC 1h direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY. No local 1h reversal trigger is required for discovery: price, MACD histogram, RSI slope and DI are diagnostics; 4h direction alignment provides trend continuation context and Engine 3 owns entry timing. 15m/30m swings and the remaining market indicators add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -1384,7 +1385,7 @@ class TrendIntelligenceEngine:
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
-                    "btc_daily_gate_closed", "asset_4h_direction_opposes_btc_daily",
+                    "btc_1h_gate_closed", "asset_4h_direction_opposes_btc_1h",
                     "missing_active_multi_day_1h_support_resistance_zone",
 
                     "insufficient_1h_or_4h_data", "missing_live_price",
@@ -1405,7 +1406,7 @@ class TrendIntelligenceEngine:
                     "market_indicator_confluence": 8,
                     "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
-                "note": "New candidates require BTC daily direction/stage permission, asset 4h direction aligned with BTC daily direction, and an active reacted multi-day 1h support/resistance test within 0.35 ATR. No local 1h reversal trigger is required in Engine 2. 1h price/MACD/RSI/DI readings are diagnostic only; Engine 3 owns final entry confirmation. BTC 1h level/reversal is a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates.",
+                "note": "New candidates require BTC 1h direction/stage permission, asset 4h direction aligned with BTC 1h direction, and an active reacted multi-day 1h support/resistance test within 0.35 ATR. No local 1h reversal trigger is required in Engine 2. 1h price/MACD/RSI/DI readings are diagnostic only; Engine 3 owns final entry confirmation. BTC 1h level/reversal is a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -1420,7 +1421,7 @@ class TrendIntelligenceEngine:
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_continuation_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 4h direction, and an active multi-day 1h support/resistance cluster. No local 1h reversal trigger is required; ADX/ER and smoothness only rank eligible assets.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission, matching 4h direction, and an active multi-day 1h support/resistance cluster. No local 1h reversal trigger is required; ADX/ER and smoothness only rank eligible assets.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
