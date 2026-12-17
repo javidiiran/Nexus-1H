@@ -367,7 +367,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         asset["discovery_1h_candles"] = []
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
-        self.assertIn("insufficient_1h_multi_day_data",
+        self.assertIn("insufficient_multi_day_1h_ohlcv_or_atr",
                       item["discovery_setup"]["zone"]["reason"])
 
     def test_wrong_pivot_sequence_does_not_veto_a_valid_price_zone(self):
