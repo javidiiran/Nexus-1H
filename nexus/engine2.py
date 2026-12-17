@@ -363,7 +363,13 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "confirmed_pivot_count": len(points),
                 "lookback_hours": len(window),
             },
-            "price_position": "inside_box" if inside else "above_box" if price > high_box else "below_box",\n            "reason": None if inside else (\n                "price_above_support_box" if side == "low" and price > high_box else\n                "price_below_support_box" if side == "low" else\n                "price_below_resistance_box" if price < low_box else\n                "price_above_resistance_box"\n            ),
+            "price_position": "inside_box" if inside else "above_box" if price > high_box else "below_box",
+            "reason": None if inside else (
+                "price_above_support_box" if side == "low" and price > high_box else
+                "price_below_support_box" if side == "low" else
+                "price_below_resistance_box" if price < low_box else
+                "price_above_resistance_box"
+            ),
         }
         if inside:
             candidates.append(zone_record)
