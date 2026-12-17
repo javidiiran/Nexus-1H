@@ -273,7 +273,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         if side == "low":
             invalidated = any(x["close"] < low_box-0.20*atr for x in window[points[-1]["index"]+1:])
             location = "1h_support"
-            # Price must be in or immediately approaching the support box.
+            # Admission requires the live quote to be inside the actual ATR-scaled box.
             inside = low_box <= price <= high_box
             wrong_side = price < low_box
             distance = max(0.0, (price-high_box)/atr)
