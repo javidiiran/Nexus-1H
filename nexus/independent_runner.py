@@ -574,7 +574,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
             f"روند یک‌ساعته BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
             f"مجوز انتخاب ارز در موتور دوم: {scan_status}",
             f"دلیل مجوز موتور دوم: {scan_reason}",
-            "این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است و منطق فیلترها یا انتخاب ارزها را تغییر نمی‌دهد.",
+            "این اعلان فقط اطلاع‌رسانی تغییر جهت یک‌ساعته BTC است و منطق فیلترها یا انتخاب ارزها را تغییر نمی‌دهد.",
         ])
         try:
             delivered = send_telegram(message)
@@ -737,13 +737,13 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     ]
     if not gate.get("active"):
         lines.append("پذیرش نامزد جدید متوقف است؛ جهت روزانه یا مرحلهٔ روند BTC فعلاً مجوز انتخاب تازه نمی‌دهد.")
-        lines.append("نامزدهای قبلی فقط تا وقتی جهت روزانه BTC تغییر نکرده و قیمت داخل باکس ثابت سویینگ ۱۵/۳۰ دقیقه است حفظ می‌شوند؛ مجوز سیگنال نهایی جداگانه کنترل می‌شود.")
+        lines.append("نامزدهای قبلی فقط تا وقتی جهت یک‌ساعته BTC تغییر نکرده و قیمت داخل باکس ثابت سویینگ ۱۵/۳۰ دقیقه است حفظ می‌شوند؛ مجوز سیگنال نهایی جداگانه کنترل می‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     from main import format_asset_summary
     for item in candidates:
         lines.append(format_asset_summary(item))
-    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
+    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز یک‌ساعته BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     return "\n".join(lines)
 
 
@@ -835,7 +835,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "source": "Kraken Futures",
                 "attempted": 0, "updated": 0, "failed": 0,
                 "symbols": [], "failed_symbols": [],
-                "skipped_reason": "btc_daily_directional_gate_closed",
+                "skipped_reason": "btc_1h_directional_gate_closed",
             }
         raw_result = TrendIntelligenceEngine().run(context)
         raw_result["futures_fallback"] = fallback
@@ -1143,7 +1143,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h and matching BTC daily direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
+        "policy": "New selection is owned by Engine 2: BTC 1H direction and early/middle stage, asset 1h direction confirmed by its 4h and matching BTC 1H direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC 1H direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
     }
     # Refresh the watchlist timestamp on every successful Engine 2 cycle,
     # including repeated empty/unchanged candidate sets. A zero-result cycle
@@ -1232,7 +1232,7 @@ def _final_signal_geometry(
 
     # Missing/crossed SL or missing 1H target is reported as unavailable;
     # neither is an extra signal gate. Final issuance depends on the staged
-    # 15M -> 5M -> 1M confirmations, matching BTC daily direction and live price.
+    # 15M -> 5M -> 1M confirmations, matching BTC 1H direction and live price.
     return {
         "valid": True, "entry_price": entry, "stop_loss": stop,
         "targets": targets, "risk_distance": risk_distance,
@@ -1580,7 +1580,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidates": len(candidates),
         }, ensure_ascii=False), flush=True)
         return
-    # BTC daily direction is a final signal gate, not a setup-planning gate.
+    # BTC 1H direction is a final signal gate, not a setup-planning gate.
     # Keep calculating and publishing provisional plans for every Engine 2
     # candidate even while BTC is neutral/opposite; only final signal issuance
     # is blocked later by _btc_final_signal_gate().
@@ -1836,14 +1836,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_entry_zone"
                 plan["reason"] = "تمام شروط ستاپ تکمیل شده‌اند؛ در انتظار رسیدن قیمت زنده به محدوده نقطه ورود گزارش‌شده."
             continue
-        # The three technical confirmations are complete. BTC daily direction
+        # The three technical confirmations are complete. BTC 1H direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
         btc_check = _btc_final_signal_gate(planner.client, direction)
         plan["btc_final_check"] = btc_check
         if not btc_check.get("allowed"):
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "waiting_for_btc_1h_direction"
-            plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_daily_alignment"
+            plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_1h_alignment"
             plan["entry_setup_confirmed"] = True
             plan["reason"] = (
                 "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند یک‌ساعته BTC هستیم: "
@@ -1870,7 +1870,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         })
         plan["status"] = "setup_ready"
         plan["signal_gate_status"] = "three_technical_confirmations_and_btc_1h_alignment"
-        plan["plan_status"] = "three_technical_confirmations_and_btc_daily_alignment"
+        plan["plan_status"] = "three_technical_confirmations_and_btc_1h_alignment"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         event = {
@@ -2015,7 +2015,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = "محرک قبلی تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
         elif plan.get("status") == "setup_ready" and live_inside_zone:
             signal_gate_status = "live_entry_zone_touched_checking_btc"
-            signal_gate_reason = "قیمت به محدوده ورود رسیده؛ بررسی نهایی روند روزانه BTC لازم است."
+            signal_gate_reason = "قیمت به محدوده ورود رسیده؛ بررسی نهایی روند یک‌ساعته BTC لازم است."
         elif plan.get("plan_status") == "waiting_for_structural_pullback":
             signal_gate_status = "waiting_for_safe_pullback_zone"
             signal_gate_reason = "برای قیمت فعلی هنوز محدوده اصلاحی معتبر با فاصله ایمن از سقف/کف ساختاری وجود ندارد."
@@ -2055,8 +2055,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "15m_trigger": bool((plan.get("15m_trigger") or {}).get("confirmed")),
                 "5m_alignment": bool((plan.get("5m_alignment") or {}).get("confirmed")),
                 "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
-                "btc_daily_gate_active": bool(btc_gate.get("active")),
-                "btc_daily_gate_direction": btc_gate.get("direction"),
+                "btc_1h_gate_active": bool(btc_gate.get("active")),
+                "btc_1h_gate_direction": btc_gate.get("direction"),
                 "btc_direction_matches": bool(
                     (btc_gate.get("direction") == "bullish" and
                      str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
@@ -2151,8 +2151,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                         "15m_trigger": bool((archived_event.get("15m_trigger") or {}).get("confirmed")),
                         "5m_alignment": bool((archived_event.get("5m_alignment") or {}).get("confirmed")),
                         "1m_macd_alignment": bool((archived_event.get("1m_macd_alignment") or {}).get("confirmed")),
-                        "btc_daily_gate_active": bool(archived_btc_gate.get("active")),
-                        "btc_daily_gate_direction": archived_btc_gate.get("direction"),
+                        "btc_1h_gate_active": bool(archived_btc_gate.get("active")),
+                        "btc_1h_gate_direction": archived_btc_gate.get("direction"),
                         "btc_direction_matches": bool(archived_btc_check.get("allowed")),
                         "structural_target_available": bool(archived_targets),
                         "protective_stop_available": isinstance(archived_stop, (int, float)),
