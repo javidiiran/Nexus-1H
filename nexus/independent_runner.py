@@ -424,24 +424,25 @@ def _dispatch_engine2_refill(
 def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
     daily = btc.get("daily_trend") or {}
+    regime_1h = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     smc = btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(regime_1h.get("direction"), "نامشخص")
     reason_labels = {
-        "btc_daily_data_unavailable": "داده معتبر روند روزانه بیت‌کوین در دسترس نیست",
-        "btc_daily_data_stale": "داده روند روزانه بیت‌کوین قدیمی است",
-        "btc_daily_has_no_directional_trend": "روند روزانه بیت‌کوین جهت صعودی یا نزولی مشخصی ندارد",
-        "btc_daily_is_neutral_or_range": "روند روزانه بیت‌کوین خنثی یا رنج است",
-        "btc_daily_trend_is_late": "بیت‌کوین در انتهای روند روزانه است",
-        "btc_daily_trend_stage_unavailable": "مرحله روند روزانه بیت‌کوین نامشخص است",
+        "btc_1h_data_unavailable": "داده معتبر روند یک‌ساعته بیت‌کوین در دسترس نیست",
+        "btc_1h_data_stale": "داده یک‌ساعته بیت‌کوین قدیمی است",
+        "btc_1h_has_no_directional_trend": "روند یک‌ساعته بیت‌کوین جهت صعودی یا نزولی مشخصی ندارد",
+        "btc_1h_is_neutral_or_range": "روند یک‌ساعته بیت‌کوین خنثی یا رنج است",
+        "btc_1h_trend_is_late": "بیت‌کوین در انتهای روند یک‌ساعته است",
+        "btc_1h_trend_stage_unavailable": "مرحله روند یک‌ساعته بیت‌کوین نامشخص است",
     }
     frames = btc.get("timeframes") or {}
     h1 = frames.get("1h") or {}
     h4 = frames.get("4h") or {}
     return {
-        "direction": daily.get("direction", "unknown"), "direction_fa": direction_fa,
+        "direction": regime_1h.get("direction", "unknown"), "direction_fa": direction_fa,
         "stage": gate.get("stage", "unknown"), "stage_fa": gate.get("stage_fa", "نامشخص"),
-        "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1d",
+        "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1h",
         "hourly_context": {
             "1h_direction": h1.get("direction", "unknown"),
             "1h_stage": h1.get("trend_lifecycle_stage_fa", h1.get("trend_stage", "نامشخص")),
@@ -460,27 +461,24 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
-    """Return the actual daily BTC direction, independent of Engine 2 scan permission.
-
-    A bullish/bearish daily trend remains that direction even when its lifecycle
-    stage temporarily closes the scan gate. This value is used only for notices.
-    """
-    daily = ((context.get("btc") or {}).get("daily_trend") or {})
-    if daily.get("status") != "ok":
+    """Return BTC's actual 1H regime direction, independent of the admission stage."""
+    regime = (context.get("btc") or {}).get("regime_analysis") or {}
+    hourly = (regime.get("timeframes") or {}).get("1h") or {}
+    if regime.get("status") != "ok" or hourly.get("status") != "ok":
         return "unknown"
-    direction = str(daily.get("direction") or "unknown").lower()
+    direction = str(hourly.get("direction") or "unknown").lower()
     if direction in ("bullish", "bearish"):
         return direction
-    if direction in ("neutral", "range", "sideways"):
-        return "neutral" if direction == "neutral" else "range"
-    stage = str(daily.get("trend_stage") or "").lower()
-    if stage in ("range", "range_or_choppy", "neutral"):
+    stage = str(hourly.get("stage") or "").lower()
+    if stage == "range":
         return "range"
+    if stage == "transition":
+        return "neutral"
     return "unknown"
 
 
 def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
-    """Notify only when the actual daily BTC direction/regime changes."""
+    """Notify only when the actual 1H BTC direction/regime changes."""
     if isinstance(previous, (list, tuple)):
         previous = previous[0] if previous else None
     if current not in ("bullish", "bearish", "neutral", "range"):
@@ -571,9 +569,9 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش تغییر جهت روند روزانه بیت‌کوین",
+            "₿ NEXUS FUTURES | گزارش تغییر جهت روند یک‌ساعته بیت‌کوین",
             f"جهت قبلی BTC: {state_labels.get(old_state, 'نامشخص')} ← جهت جدید: {state_labels.get(three_state, 'نامشخص')}",
-            f"روند روزانه BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
+            f"روند یک‌ساعته BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
             f"مجوز انتخاب ارز در موتور دوم: {scan_status}",
             f"دلیل مجوز موتور دوم: {scan_reason}",
             "این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است و منطق فیلترها یا انتخاب ارزها را تغییر نمی‌دهد.",
@@ -826,7 +824,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        # Apply the BTC daily direction/stage gate before optional Futures
+        # Apply the BTC 1H direction/stage gate before optional Futures
         # fallback requests. A closed gate stops new Engine 2 admissions.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
@@ -941,29 +939,30 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A changed BTC daily direction clears old candidates. A paused daily
+    # A changed BTC 1H direction clears old candidates. A closed 1H admission
     # stage stops new admissions but does not erase incumbents inside their 1H box.
-    daily_direction = str(
-        ((context.get("btc") or {}).get("daily_trend") or {}).get("direction") or "unknown"
-    ).lower()
+    btc_regime = ((context.get("btc") or {}).get("regime_analysis") or {})
+    btc_1h_profile = (btc_regime.get("timeframes") or {}).get("1h") or {}
+    hourly_direction = str(btc_1h_profile.get("direction") or "unknown").lower()
     previous_btc_context = (previous.get("market_context") or {}).get("btc") or {}
-    previous_daily_profile = previous_btc_context.get("daily_trend") or {}
-    previous_daily_direction = str(
-        previous.get("btc_daily_direction")
-        or previous_daily_profile.get("direction")
-        or (previous.get("btc_gate") or {}).get("direction")
+    previous_btc_1h = ((previous_btc_context.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
+    previous_hourly_direction = str(
+        previous.get("btc_hourly_direction")
+        or ((previous.get("btc_gate") or {}).get("direction")
+            if (previous.get("btc_gate") or {}).get("timeframe") == "1h" else None)
+        or previous_btc_1h.get("direction")
         or "unknown"
     ).lower()
     gate_reasons = set(current_gate.get("rejection_reasons") or [])
-    daily_direction_unchanged = (
-        daily_direction in ("bullish", "bearish")
-        and daily_direction == previous_daily_direction
-        and "btc_daily_data_unavailable" not in gate_reasons
-        and "btc_daily_data_stale" not in gate_reasons
-        and "btc_daily_has_no_directional_trend" not in gate_reasons
+    hourly_direction_unchanged = (
+        hourly_direction in ("bullish", "bearish")
+        and hourly_direction == previous_hourly_direction
+        and "btc_1h_data_unavailable" not in gate_reasons
+        and "btc_1h_data_stale" not in gate_reasons
+        and "btc_1h_has_no_directional_trend" not in gate_reasons
     )
-    # Incumbents persist on their original multi-day 1h swing box while the BTC daily
-    # direction is unchanged. A late daily stage pauses new admissions, but
+    # Incumbents persist on their original multi-day 1h swing box while BTC's
+    # 1H direction is unchanged. A late 1H stage pauses new admissions, but
     # does not force an otherwise-valid incumbent out of its swing box.
     # Iterate prior incumbents even when BTC direction changed so the
     # change is recorded and the old direction is removed deterministically.
@@ -1015,13 +1014,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             for timeframe in TECHNICAL_RATING_TIMEFRAMES
         }
         old_direction = str(old.get("direction") or "")
-        if daily_direction in ("bullish", "bearish") and old_direction != daily_direction:
+        if hourly_direction in ("bullish", "bearish") and old_direction != hourly_direction:
             blocked[key] = {
                 "candidate_id": cid, "blocked_at": now.isoformat(),
                 "reason": "btc_direction_changed",
             }
             continue
-        if not daily_direction_unchanged:
+        if not hourly_direction_unchanged:
             continue
         if not fresh:
             continue
@@ -1126,7 +1125,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "reason": "btc_timing_unavailable",
         },
         "force_reselect": force_reselect,
-        "btc_daily_direction": daily_direction,
+        "btc_hourly_direction": hourly_direction,
         "market_context": {
             "btc": context.get("btc") or {},
             "assets": {
@@ -1361,7 +1360,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز نهایی BTC بر اساس جهت روزانه: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')}",
+        f"مجوز نهایی BTC بر اساس جهت یک‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_1h_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_1h_stage', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
@@ -1506,28 +1505,30 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Recheck BTC daily direction and lifecycle immediately before a final signal."""
+    """Recheck BTC's latest closed 1H regime immediately before a final signal."""
     checked_at = utc_now().isoformat()
     try:
         now_ms = int(utc_now().timestamp() * 1000)
-        raw_1d = client.get_candles(BTC_SYMBOL, "1d", lookback_hours=24 * 90)
-        closed_1d = _closed_candles(raw_1d, 24 * 3600, now_ms)
-        if len(closed_1d) < 22:
-            return {"allowed": False, "reason": "btc_daily_candles_unavailable", "checked_at": checked_at}
-        if now_ms - int(closed_1d[-1].get("time") or 0) > 48 * 3600 * 1000:
-            return {"allowed": False, "reason": "btc_daily_data_stale", "checked_at": checked_at}
-        from .engine1 import _daily_trend_profile
-        daily = _daily_trend_profile(closed_1d)
-        btc_direction = daily.get("direction", "unknown")
-        stage = daily.get("trend_stage", "unknown")
-        # Engine 3's final market gate is daily direction only. Daily stage
-        # controls new Engine 2 admissions; it does not veto an existing
-        # candidate's already-confirmed 15M/5M/1M entry sequence.
-        allowed = daily.get("status") == "ok" and btc_direction == direction
-        reason = ("btc_daily_direction_confirmed" if allowed else
-                  "btc_daily_direction_changed_or_unconfirmed")
-        return {"allowed": allowed, "reason": reason, "btc_daily_direction": btc_direction,
-                "btc_daily_stage": stage, "checked_at": checked_at}
+        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
+        raw_4h = client.get_candles(BTC_SYMBOL, "4h", lookback_hours=960)
+        closed_1h = _closed_candles(raw_1h, 3600, now_ms)
+        closed_4h = _closed_candles(raw_4h, 4 * 3600, now_ms)
+        if len(closed_1h) < 80:
+            return {"allowed": False, "reason": "btc_1h_candles_unavailable", "checked_at": checked_at}
+        if now_ms - int(closed_1h[-1].get("time") or 0) > 2 * 3600 * 1000:
+            return {"allowed": False, "reason": "btc_1h_data_stale", "checked_at": checked_at}
+        from .btc_regime import analyze_btc_market_regime
+        regime = analyze_btc_market_regime(closed_1h, closed_4h)
+        hourly = (regime.get("timeframes") or {}).get("1h") or {}
+        btc_direction = hourly.get("direction", "unknown")
+        stage = hourly.get("stage", "unknown")
+        # As before, the final gate checks direction only; lifecycle stage is
+        # informational here because the candidate has already passed admission.
+        allowed = regime.get("status") == "ok" and hourly.get("status") == "ok" and btc_direction == direction
+        reason = ("btc_1h_direction_confirmed" if allowed else
+                  "btc_1h_direction_changed_or_unconfirmed")
+        return {"allowed": allowed, "reason": reason, "btc_1h_direction": btc_direction,
+                "btc_1h_stage": stage, "checked_at": checked_at}
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}", "checked_at": checked_at}
 
@@ -1841,11 +1842,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["btc_final_check"] = btc_check
         if not btc_check.get("allowed"):
             plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "waiting_for_btc_daily_direction"
+            plan["signal_gate_status"] = "waiting_for_btc_1h_direction"
             plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_daily_alignment"
             plan["entry_setup_confirmed"] = True
             plan["reason"] = (
-                "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند روزانه BTC هستیم: "
+                "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند یک‌ساعته BTC هستیم: "
                 + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
             )
             continue
@@ -1868,7 +1869,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "targets": geometry["targets"],
         })
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "three_technical_confirmations_and_btc_daily_alignment"
+        plan["signal_gate_status"] = "three_technical_confirmations_and_btc_1h_alignment"
         plan["plan_status"] = "three_technical_confirmations_and_btc_daily_alignment"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
