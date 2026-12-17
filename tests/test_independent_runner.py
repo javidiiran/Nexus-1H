@@ -1895,7 +1895,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 self.assertFalse(_send_signal_chart_images(event))
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD"])
         self.assertEqual(post.call_count, 2)
-        self.assertTrue(send.called)
+        send.assert_not_called()
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.telegram_charts.fetch_asset_charts")
@@ -1904,7 +1904,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
             self.assertFalse(_send_signal_chart_images({"direction": "bullish"}))
         fetch_charts.assert_not_called()
-        send.assert_called_once()
+        send.assert_not_called()
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.telegram_charts.fetch_asset_charts")
