@@ -858,10 +858,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
     h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-    # Discovery direction comes from BTC 1h permission. The asset's 1h
+    # Discovery direction comes from BTC 1H permission. The asset's 1h
     # direction is allowed to be countertrend: that is often the correction
     # leg we need to see reach its own S/R before reversing. Its 4h direction
-    # remains the higher-timeframe directional confirmation.
+    # is considered only as soft ranking confluence.
     direction = (
         direction_override if _directional(direction_override)
         else h1.get("direction", "unknown")
@@ -1205,13 +1205,13 @@ class TrendIntelligenceEngine:
 
         def preliminary_direction(asset: dict[str, Any]) -> str:
             tfs = asset.get("timeframes") or {}
-            h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-            # Do not require the 1h correction leg to already point in the
-            # eventual trade direction. Scan it continuously; 4h confirms the            # BTC-1h side, while 1h OHLCV locates the correction/SR/trigger.
+            h1 = tfs.get("1h") or {}
+            # BTC 1H direction alone defines the permitted side.
+            # Candidate 1h OHLCV is required for swing-zone discovery; candidate
+            # 4h direction is not used to pre-exclude an otherwise valid asset.
             if h1.get("status") != "ok":
                 return "unknown"
-            direction = h4.get("direction")
-            return direction if _directional(direction) else "unknown"
+            return btc_direction if _directional(btc_direction) else "unknown"
 
         # Keep evaluating the full available universe on every Engine 1
         # handoff. BTC 1h direction still defines the permitted side, but
@@ -1407,7 +1407,8 @@ class TrendIntelligenceEngine:
                 "asset_4h_role": "soft_ranking_confluence_only",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
-                    "BTC_1h_direction_and_stage_gate_plus_asset_4h_direction_alignment",
+                    "BTC_1H_direction_and_stage_market_permission_only",
+                    "asset_4h_directional_confluence_soft_score",
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
@@ -1418,8 +1419,7 @@ class TrendIntelligenceEngine:
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
-                    "btc_1h_gate_closed", "asset_4h_direction_opposes_btc_1h_soft_only_not_excluded",
-                    "missing_active_multi_day_1h_support_resistance_zone",
+                    "btc_1h_gate_closed", "missing_active_multi_day_1h_support_resistance_zone",
 
                     "insufficient_1h_data", "missing_live_price",
                 ],
@@ -1439,7 +1439,7 @@ class TrendIntelligenceEngine:
                     "market_indicator_confluence": 8,
                     "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
-                "note": "New candidates require BTC 1h direction/stage permission, asset 4h direction aligned with BTC 1h direction, and an active reacted multi-day 1h support/resistance test within 0.35 ATR. No local 1h reversal trigger is required in Engine 2. 1h price/MACD/RSI/DI readings are diagnostic only; Engine 3 owns final entry confirmation. BTC 1h level/reversal is a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates.",
+                "note": "New candidates require BTC 1H direction/stage permission and an active reacted multi-day 1h support/resistance test within 0.35 ATR. Asset 4h direction is soft ranking confluence only and cannot exclude a candidate. No local 1h reversal trigger is required in Engine 2. 1h price/MACD/RSI/DI readings are diagnostic only; Engine 3 owns final entry confirmation. BTC 1h level/reversal is a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
