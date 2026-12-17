@@ -470,7 +470,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         gate = TrendIntelligenceEngine._btc_gate(data)
         self.assertTrue(gate["active"], gate["rejection_reasons"])
         self.assertEqual(gate["direction"], "bullish")
-        self.assertEqual(gate["timeframe"], "1d")
+        self.assertEqual(gate["timeframe"], "1h")
 
     def test_btc_hourly_late_or_range_stage_closes_new_selection_gate(self):
         data = context({"PF_TESTUSD": candidate(direction="bullish")}, "bullish")

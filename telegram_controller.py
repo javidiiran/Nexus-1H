@@ -351,7 +351,7 @@ def send_top20_candidates() -> None:
             or any(item.get("direction") != permitted_direction for item in candidates)):
         lines.append("⚠️ جهت یک‌ساعته BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
     elif not gate_open:
-        lines.append("ℹ️ پذیرش نامزد جدید به‌علت مرحله روند روزانه متوقف است؛ نامزدهای باقی‌مانده تا زمانی که جهت یک‌ساعته BTC تغییر نکرده و قیمت در باکس سویینگ باشد حفظ می‌شوند.")
+        lines.append("ℹ️ پذیرش نامزد جدید به‌علت مرحله روند یک‌ساعته متوقف است؛ نامزدهای باقی‌مانده تا زمانی که جهت یک‌ساعته BTC تغییر نکرده و قیمت در باکس سویینگ باشد حفظ می‌شوند.")
     if not candidates:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز یک‌ساعتهٔ BTC بسته است.")
     from main import format_asset_summary
