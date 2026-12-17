@@ -693,6 +693,9 @@ def clear_final_signal_archive() -> int:
                 blob = github_get(f"/repos/{REPO}/git/blobs/{sha}")
                 encoded = "".join(str(blob.get("content") or "").split())
             previous = json.loads(base64.b64decode(encoded).decode("utf-8")) if encoded else {}
+            if isinstance(previous, dict) and previous.get("_nexus_storage_encoding") == "gzip+base64":
+                packed = base64.b64decode(previous.get("data") or "", validate=True)
+                previous = json.loads(gzip.decompress(packed).decode("utf-8"))
             previous_events = list(previous.get("events") or []) if isinstance(previous, dict) else []
         cleared_at = datetime.now(timezone.utc).isoformat()
         empty_archive = {
