@@ -523,7 +523,7 @@ def _candidate_market_snapshot(candidate: dict[str, Any], live_price: float | No
 
 
 def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
-    """Minimal market block: daily/hourly change, six TR-ALL dots, and BTC/XAUT daily phase."""
+    """Minimal market block: daily/hourly change, six TR-ALL dots, and BTC 1H and XAUT daily phase."""
     if not snapshot or snapshot.get("data_status") == "unavailable":
         return [f"{title}: دادهٔ بازار در دسترس نیست."]
     from main import format_market_asset_summary, format_asset_summary
