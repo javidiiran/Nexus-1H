@@ -909,7 +909,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
             "btc_final_check": {"allowed": True, "reason": "btc_hourly_direction_and_phase_confirmed",
-                                "btc_hourly_direction": "bullish", "btc_daily_stage": "middle"},
+                                "btc_hourly_direction": "bullish", "btc_1h_stage": "middle"},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "btc_market": snapshot,
@@ -1445,7 +1445,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_hourly_direction": "bullish"}) as btc_gate:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_1h_direction": "bullish"}) as btc_gate:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now.isoformat(),
                   "source_engine1_generated_at": now.isoformat(),
@@ -1815,7 +1815,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
 
 
-    @patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_hourly_direction": "bearish"})
+    @patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_1h_direction": "bearish"})
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
