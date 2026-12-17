@@ -567,41 +567,24 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         ENGINE1_PATH, context, token, repository,
         "Publish latest independent NEXUS Engine 1 market snapshot", compress=True,
     )
+    # Engine 1 is a silent market-data producer. Automatic Telegram reports
+    # and BTC regime notices are disabled; only Engine 3 final signals are pushed.
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     three_state = _btc_three_state(context)
     previous = state.get("last_btc_regime_key")
-    previous_state = previous[0] if isinstance(previous, (list, tuple)) and previous else (
-        previous if isinstance(previous, str) else state.get("last_btc_three_state")
-    )
-    delivered = not _btc_regime_transition_changed(previous_state, three_state)
-    if not delivered:
-        state_labels = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی", "range": "رنج", "unknown": "نامشخص"}
-        old_state = previous_state or "نامشخص"
-        scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
-        scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
-        message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش تغییر جهت روند یک‌ساعته بیت‌کوین",
-            f"جهت قبلی BTC: {state_labels.get(old_state, 'نامشخص')} ← جهت جدید: {state_labels.get(three_state, 'نامشخص')}",
-            f"روند یک‌ساعته BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
-            f"مجوز انتخاب ارز در موتور دوم: {scan_status}",
-            f"دلیل مجوز موتور دوم: {scan_reason}",
-            "این اعلان فقط اطلاع‌رسانی تغییر جهت یک‌ساعته BTC است و منطق فیلترها یا انتخاب ارزها را تغییر نمی‌دهد.",
-        ])
-        try:
-            delivered = send_telegram(message)
-        except Exception as exc:
-            print(f"engine1: BTC status notification failed: {type(exc).__name__}: {exc}", flush=True)
     state.update({
-        "last_btc_regime_key": three_state if three_state in ("bullish", "bearish", "neutral", "range") and delivered else previous,
-        "last_btc_three_state": three_state if three_state in ("bullish", "bearish", "neutral", "range") and delivered else state.get("last_btc_three_state", previous_state),
+        "last_btc_regime_key": three_state if three_state in ("bullish", "bearish", "neutral", "range") else previous,
+        "last_btc_three_state": three_state if three_state in ("bullish", "bearish", "neutral", "range")
+                                else state.get("last_btc_three_state", previous),
         "last_btc_summary": summary,
-        "last_notification_delivered": bool(delivered),
+        "last_notification_delivered": False,
+        "automatic_telegram_reports": "disabled",
         "updated_at": utc_now().isoformat(),
     })
     save_json(ENGINE1_STATE_PATH, state, token, repository,
-              "Persist NEXUS Engine 1 BTC regime transition state")
+              "Persist silent NEXUS Engine 1 BTC regime state")
     force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
     if _dispatch_engine2_refill(token, repository, force_reselect=force_reselect):
         if force_reselect:
@@ -625,9 +608,7 @@ def _candidate_key(item: dict[str, Any]) -> str:
 def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
     """Return whether a live quote remains inside the candidate's immutable multi-day 1h swing box."""
     setup = candidate.get("swing_setup") or {}
-    timeframe = setup.get("pivot_timeframe") if isinstance(setup, dict) else None
     if (not isinstance(setup, dict)
-            or timeframe != "1h"
             or setup.get("price_box_atr_timeframe") != "1h"):
         return None
     try:
@@ -858,9 +839,11 @@ def _swing_persistence_setup(
         return None
     stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
     stored_low, stored_high = stored.get("allowed_price_box_low"), stored.get("allowed_price_box_high")
+    # Engine 2 defers pivot confirmation to Engine 3, so its original
+    # discovery box may carry pivot_timeframe="engine3". The 1H box itself
+    # is still authoritative and must be frozen at first admission.
     has_box = (
-        stored.get("pivot_timeframe") == "1h"
-        and stored.get("price_box_atr_timeframe") == "1h"
+        stored.get("price_box_atr_timeframe") == "1h"
         and isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
         and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
         and float(stored_high) > float(stored_low)
@@ -1132,18 +1115,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
-        # A changed or neutral 1H/4H direction invalidates the incumbent.
-        # Missing/unknown data does not re-run admission filters; the immutable
-        # The immutable multi-day 1h price box remains the persistence test until direction is readable.
-        asset_timeframes = (asset or {}).get("timeframes") or {}
-        asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
-        asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
-        if any(
-            value not in (None, "", "unknown", old_direction)
-            for value in (asset_h1_direction, asset_h4_direction)
-        ):
-            blocked.pop(key, None)
-            continue
+        # Incumbent persistence is deliberately independent of renewed
+        # coin-level 1H/4H admission filters. The incumbent's trade direction
+        # must still match the unchanged BTC 1H direction, and live price must
+        # remain inside the exact 1H support/resistance box captured at admission.
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
             # Block only when the current discovery pass still proposes the
@@ -1258,20 +1233,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
         "policy": "New selection is owned by Engine 2: BTC 1H direction and early/middle stage, asset 1h direction confirmed by its 4h and matching BTC 1H direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC 1H direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
     }
-    # Refresh the watchlist timestamp on every successful Engine 2 cycle,
-    # including repeated empty/unchanged candidate sets. A zero-result cycle
-    # is still the newest list and must not leave Telegram showing an old time.
-    document["telegram_delivery_status"] = "pending"
+    # Engine 2 silently publishes the current list for Engine 3 and for
+    # on-demand Telegram button reads. Never push cycle/list reports to Telegram.
+    document["automatic_telegram_report"] = "disabled"
     save_json(ENGINE2_PATH, document, token, repository,
-              "Publish NEXUS Engine 2 BTC-aligned candidate handoff")
-    if document["telegram_delivery_status"] != "delivered":
-        try:
-            if send_telegram(_engine2_watchlist_report(document)):
-                document["telegram_delivery_status"] = "delivered"
-                save_json(ENGINE2_PATH, document, token, repository,
-                          "Mark NEXUS Engine 2 candidate watchlist as delivered")
-        except Exception as exc:
-            print(f"engine2: candidate watchlist remains pending: {type(exc).__name__}: {exc}", flush=True)
+              "Publish silent NEXUS Engine 2 BTC-aligned candidate handoff")
     print(json.dumps({
         "engine": "engine2", "status": "ok", "btc_gate": gate,
         "active_candidates": len(active), "new_candidates": document["newly_selected_count"],
