@@ -235,14 +235,22 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         if target is None:
             target = {"points": [], "mean": point["price"]}
             clusters.append(target)
-        # Multiple adjacent candles in one visit count as one touch.
-        if target["points"] and point["index"] - target["points"][-1]["index"] < 4:
-            if abs(point["price"] - target["mean"]) < abs(
-                    target["points"][-1]["price"] - target["mean"]):
-                target["points"][-1] = point
-            continue
         target["points"].append(point)
-        target["mean"] = sum(x["price"] for x in target["points"]) / len(target["points"])
+    for cluster in clusters:
+        chronological = sorted(cluster["points"], key=lambda x: x["index"])
+        independent = []
+        for point in chronological:
+            if independent and point["index"] - independent[-1]["index"] < 4:
+                # Keep the most extreme price from one continuous visit.
+                old = independent[-1]
+                if ((side == "low" and point["price"] < old["price"]) or
+                        (side == "high" and point["price"] > old["price"])):
+                    independent[-1] = point
+            else:
+                independent.append(point)
+        cluster["points"] = independent
+        cluster["mean"] = (sum(x["price"] for x in independent) / len(independent)
+                           if independent else 0.0)
 
     candidates = []
     for cluster in clusters:
@@ -318,6 +326,8 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         # Proximity is a smooth ranking component, not an inside-the-box gate.
         distance = max(0.0, (low_box - price) / atr if price < low_box
                        else (price - high_box) / atr if price > high_box else 0.0)
+        if distance > 2.0:
+            continue
         proximity_score = 18.0 * _clamp(1.0 - distance / 2.0)
         structural_score = (touch_score + reaction_score + freshness_score +
                             volume_score + displacement_score + vwap_score + fib_score)
@@ -326,7 +336,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             continue
 
         candidates.append({
-            "qualified": distance <= 2.0, "timeframe": "1h", "location": location,
+            "qualified": True, "timeframe": "1h", "location": location,
             "zone_low": low_box, "zone_high": high_box, "level": level,
             "pivot_price": None, "pivot_type": None, "pivot_shape": "price_interaction_cluster",
             "age_bars": age, "age_minutes": age * 60, "distance_atr": distance,
