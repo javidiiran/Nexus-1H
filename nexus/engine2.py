@@ -201,7 +201,12 @@ def _approx_volume_profile(candles: list[dict[str, Any]], bins_count: int = 48) 
 
 
 def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Build the best confirmed 1H support/resistance box from 7d swing structure."""
+    """Discover 1H supply/demand areas from repeated price interaction, without pivot confirmation.
+
+    Engine 2 owns location discovery only. Pivot confirmation and entry timing
+    are deliberately deferred to Engine 3. Price proximity is a continuous
+    score: candidates up to 2 ATR from the box remain eligible for ranking.
+    """
     if direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "btc_1h_direction_unavailable"}
     candles = _hourly_candles(asset)
@@ -212,147 +217,124 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     if atr is None or atr <= 0:
         return {"qualified": False, "reason": "hourly_atr_unavailable"}
 
-    # Use the most recent seven days, but only pivots with two closed bars on
-    # their right are eligible. Thus a live, unconfirmed extreme cannot move a box.
     window = candles[-168:]
-    offset = len(candles)-len(window)
     side = "low" if direction == "bullish" else "high"
-    pivots = []
-    for radius in (2, 3):
-        for i in range(radius, len(window)-radius):
-            bar = window[i]
-            if side == "low":
-                pivot = bar["low"] <= min(x["low"] for x in window[i-radius:i+radius+1]) and bar["low"] < min(x["low"] for x in window[i-radius:i])
-                level = bar["low"]
-            else:
-                pivot = bar["high"] >= max(x["high"] for x in window[i-radius:i+radius+1]) and bar["high"] > max(x["high"] for x in window[i-radius:i])
-                level = bar["high"]
-            if not pivot:
-                continue
-            future = window[i+1:min(len(window), i+9)]
-            if len(future) < 3:
-                continue
-            formation_atr = _e2_atr(candles[:offset+i+1], 14) or atr
-            reaction = ((max(x["high"] for x in future)-level)/formation_atr
-                        if side == "low" else (level-min(x["low"] for x in future))/formation_atr)
-            pivots.append({"index": i, "price": level, "reaction_atr": max(0.0, reaction), "radius": radius})
-    # Merge repeated detections of the same pivot across radii.
-    merged = []
-    for pivot in sorted(pivots, key=lambda x: x["index"]):
-        same = next((p for p in reversed(merged)
-                     if abs(p["index"]-pivot["index"]) <= 2 and abs(p["price"]-pivot["price"]) <= 0.22*atr), None)
-        if same:
-            same["reaction_atr"] = max(same["reaction_atr"], pivot["reaction_atr"])
-            same["radius"] = max(same["radius"], pivot["radius"])
-        else:
-            merged.append(dict(pivot))
-
-    # Cluster nearby, independently separated swings into one institutional area.
-    clusters = []
-    for pivot in merged:
-        cluster = next((c for c in clusters if abs(c["mean"]-pivot["price"]) <= 0.45*atr), None)
-        if cluster is None:
-            cluster = {"pivots": [], "mean": pivot["price"]}
-            clusters.append(cluster)
-        if cluster["pivots"] and pivot["index"]-cluster["pivots"][-1]["index"] < 4:
-            continue
-        cluster["pivots"].append(pivot)
-        cluster["mean"] = sum(x["price"] for x in cluster["pivots"])/len(cluster["pivots"])
-
     profile = _approx_volume_profile(window)
-    candidates = []
-    nearby_diagnostics = []
-    for cluster in clusters:
-        points = cluster["pivots"]
-        level = cluster["mean"]
-        age = len(window)-1-points[-1]["index"]
-        if age < 2 or age > 120:
+    # Collect repeated tests of price areas. This is deliberately not a pivot
+    # detector: no left/right-bar confirmation or delayed pivot admission.
+    observations = []
+    for i, bar in enumerate(window):
+        level = bar["low"] if side == "low" else bar["high"]
+        observations.append({"index": i, "price": level})
+    observations.sort(key=lambda x: x["price"])
+
+    clusters = []
+    for point in observations:
+        target = next((item for item in clusters
+                       if abs(item["mean"] - point["price"]) <= 0.45 * atr), None)
+        if target is None:
+            target = {"points": [], "mean": point["price"]}
+            clusters.append(target)
+        # Multiple adjacent candles in one visit count as one touch.
+        if target["points"] and point["index"] - target["points"][-1]["index"] < 4:
+            if abs(point["price"] - target["mean"]) < abs(
+                    target["points"][-1]["price"] - target["mean"]):
+                target["points"][-1] = point
             continue
-        # ATR-scaled box. Slightly wider in high-volatility conditions, capped.
-        # Directional retest boxes are asymmetric: support spans above a swing low,
-        # resistance spans below a swing high. A small ATR buffer protects the wick.
-        inward_width = max(0.45*atr, min(0.85*atr, 0.0075*price))
-        outward_buffer = 0.12*atr
+        target["points"].append(point)
+        target["mean"] = sum(x["price"] for x in target["points"]) / len(target["points"])
+
+    candidates = []
+    for cluster in clusters:
+        points = sorted(cluster["points"], key=lambda x: x["index"])
+        if not points:
+            continue
+        level = cluster["mean"]
+        age = len(window) - 1 - points[-1]["index"]
+        if age > 120:
+            continue
+        inward_width = max(0.45 * atr, min(0.85 * atr, 0.0075 * price))
+        outward_buffer = 0.12 * atr
         if side == "low":
-            low_box, high_box = level-outward_buffer, level+inward_width
-        else:
-            low_box, high_box = level-inward_width, level+outward_buffer
-        if side == "low":
-            invalidated = any(x["close"] < low_box-0.20*atr for x in window[points[-1]["index"]+1:])
+            low_box, high_box = level - outward_buffer, level + inward_width
+            invalidated = any(x["close"] < low_box - 0.20 * atr
+                              for x in window[points[-1]["index"] + 1:])
             location = "1h_support"
-            # Admission requires the live quote to be inside the actual ATR-scaled box.
-            inside = low_box <= price <= high_box
-            distance = max(0.0, (low_box-price)/atr if price < low_box else (price-high_box)/atr if price > high_box else 0.0)
         else:
-            invalidated = any(x["close"] > high_box+0.20*atr for x in window[points[-1]["index"]+1:])
+            low_box, high_box = level - inward_width, level + outward_buffer
+            invalidated = any(x["close"] > high_box + 0.20 * atr
+                              for x in window[points[-1]["index"] + 1:])
             location = "1h_resistance"
-            inside = low_box <= price <= high_box
-            distance = max(0.0, (low_box-price)/atr if price < low_box else (price-high_box)/atr if price > high_box else 0.0)
         if invalidated:
             continue
 
-        avg_reaction = sum(x["reaction_atr"] for x in points)/len(points)
-        touch_score = min(18.0, 8.0+4.0*min(2, len(points)-1))
-        reaction_score = 12.0*_clamp(avg_reaction/1.8)
-        freshness_score = 10.0*_clamp(1.0-age/120.0)
+        reactions = []
+        for point in points:
+            future = window[point["index"] + 1:min(len(window), point["index"] + 9)]
+            if not future:
+                continue
+            reaction = ((max(x["high"] for x in future) - point["price"]) / atr
+                        if side == "low" else
+                        (point["price"] - min(x["low"] for x in future)) / atr)
+            reactions.append(max(0.0, reaction))
+        avg_reaction = sum(reactions) / len(reactions) if reactions else 0.0
+        touch_score = 18.0 * _clamp(len(points) / 4.0)
+        reaction_score = 14.0 * _clamp(avg_reaction / 1.8)
+        freshness_score = 10.0 * _clamp(1.0 - age / 120.0)
         profile_prices = ([profile["poc"]] if profile.get("poc") is not None else []) + profile.get("hvn", [])
-        profile_distance = min((abs(level-v)/atr for v in profile_prices), default=None)
-        volume_score = 14.0*_clamp(1.0-profile_distance/0.9) if profile_distance is not None else 0.0
+        profile_distance = min((abs(level - value) / atr for value in profile_prices), default=None)
+        volume_score = 14.0 * _clamp(1.0 - profile_distance / 0.9) if profile_distance is not None else 0.0
 
-        # A nearby displacement origin strengthens a level but cannot create one.
         displacement = 0.0
-        base_zone = None
-        for j in range(max(2, points[-1]["index"]-16), min(len(window)-3, points[-1]["index"]+1)):
+        for j in range(max(0, points[-1]["index"] - 16), min(len(window) - 2, points[-1]["index"] + 1)):
             base = window[j]
-            next3 = window[j+1:j+4]
-            if side == "low" and base["close"] >= base["open"]:
+            follow = window[j + 1:j + 4]
+            if not follow:
                 continue
-            if side == "high" and base["close"] <= base["open"]:
-                continue
-            impulse = ((max(x["close"] for x in next3)-base["high"])/atr if side == "low"
-                       else (base["low"]-min(x["close"] for x in next3))/atr)
-            if impulse > displacement and abs((base["low"]+base["high"])/2-level) <= 0.9*atr:
-                displacement = impulse
-                base_zone = {"low": base["low"], "high": base["high"]}
-        displacement_score = 12.0*_clamp(displacement/1.5)
+            impulse = ((max(x["close"] for x in follow) - base["high"]) / atr
+                       if side == "low" else
+                       (base["low"] - min(x["close"] for x in follow)) / atr)
+            displacement = max(displacement, impulse)
+        displacement_score = 12.0 * _clamp(displacement / 1.5)
 
-        # Confluence: anchored VWAP and 61.8% retracement are ranking evidence only.
-        anchor_rows = candles[offset+points[-1]["index"]:]
+        anchor_rows = window[points[-1]["index"]:]
         v_sum = sum(x.get("volume") or 0.0 for x in anchor_rows)
-        avwap = (sum(((x["high"]+x["low"]+x["close"])/3)*(x.get("volume") or 0.0)
-                     for x in anchor_rows)/v_sum) if v_sum > 0 else None
-        avwap_dist = abs(level-avwap)/atr if avwap is not None else None
-        vwap_score = 7.0*_clamp(1.0-avwap_dist/1.0) if avwap_dist is not None else 0.0
-        fib_segment = window[max(0, points[-1]["index"]-72):points[-1]["index"]+1]
+        avwap = (sum(((x["high"] + x["low"] + x["close"]) / 3) * (x.get("volume") or 0.0)
+                     for x in anchor_rows) / v_sum) if v_sum > 0 else None
+        avwap_dist = abs(level - avwap) / atr if avwap is not None else None
+        vwap_score = 7.0 * _clamp(1.0 - avwap_dist) if avwap_dist is not None else 0.0
+        fib_segment = window[max(0, points[-1]["index"] - 72):points[-1]["index"] + 1]
         fib = None
         if fib_segment:
             if side == "low":
                 hi = max(x["high"] for x in fib_segment)
-                fib = hi-0.618*(hi-level)
+                fib = hi - 0.618 * (hi - level)
             else:
                 lo = min(x["low"] for x in fib_segment)
-                fib = lo+0.618*(level-lo)
-        fib_dist = abs(level-fib)/atr if fib is not None else None
-        fib_score = 7.0*_clamp(1.0-fib_dist/0.9) if fib_dist is not None else 0.0
+                fib = lo + 0.618 * (level - lo)
+        fib_dist = abs(level - fib) / atr if fib is not None else None
+        fib_score = 7.0 * _clamp(1.0 - fib_dist / 0.9) if fib_dist is not None else 0.0
 
-        score = min(100.0, touch_score+reaction_score+freshness_score+volume_score+
-                    displacement_score+vwap_score+fib_score)
-        # No weak one-touch level: require either repeated tests or a strong
-        # rejection, plus a minimum overall structural score.
-        if score < 30.0 or (len(points) < 2 and avg_reaction < 1.15):
+        # Proximity is a smooth ranking component, not an inside-the-box gate.
+        distance = max(0.0, (low_box - price) / atr if price < low_box
+                       else (price - high_box) / atr if price > high_box else 0.0)
+        proximity_score = 18.0 * _clamp(1.0 - distance / 2.0)
+        structural_score = (touch_score + reaction_score + freshness_score +
+                            volume_score + displacement_score + vwap_score + fib_score)
+        score = min(100.0, structural_score + proximity_score)
+        if score < 18.0:
             continue
-        zone_record = {
-            "qualified": bool(inside), "timeframe": "1h", "location": location,
+
+        candidates.append({
+            "qualified": distance <= 2.0, "timeframe": "1h", "location": location,
             "zone_low": low_box, "zone_high": high_box, "level": level,
-            "pivot_price": level, "pivot_type": side,
-            "pivot_shape": "clustered_swings" if len(points) > 1 else "single_confirmed_swing",
-            "age_bars": age, "age_minutes": age*60, "distance_atr": distance,
+            "pivot_price": None, "pivot_type": None, "pivot_shape": "price_interaction_cluster",
+            "age_bars": age, "age_minutes": age * 60, "distance_atr": distance,
             "atr": atr, "price": price, "touch_count": len(points),
             "average_rejection_atr": avg_reaction, "zone_score": round(score, 2),
-            "zone_strength": round(score, 2),
-            "selection_score": round(score+5*_clamp(1-age/120)-6*distance, 3),
-            "last_pivot_index": offset+points[-1]["index"],
-            "supply_demand_zone": base_zone,
+            "zone_strength": round(structural_score, 2),
+            "selection_score": round(score + 5 * _clamp(1 - age / 120), 3),
+            "last_pivot_index": None, "supply_demand_zone": None,
             "market_indicators": {
                 "approx_volume_profile_poc": profile.get("poc"),
                 "approx_volume_profile_hvn": profile.get("hvn", []),
@@ -360,27 +342,16 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "anchored_vwap": avwap, "zone_to_anchored_vwap_atr": avwap_dist,
                 "fibonacci_0_618": fib, "zone_to_fibonacci_atr": fib_dist,
                 "displacement_atr": displacement,
-                "confirmed_pivot_count": len(points),
-                "lookback_hours": len(window),
+                "independent_price_tests": len(points), "lookback_hours": len(window),
+                "pivot_confirmation": "deferred_to_engine3",
             },
-            "price_position": "inside_box" if inside else "above_box" if price > high_box else "below_box",
-            "reason": None if inside else (
-                "price_above_support_box" if side == "low" and price > high_box else
-                "price_below_support_box" if side == "low" else
-                "price_below_resistance_box" if price < low_box else
-                "price_above_resistance_box"
-            ),
-        }
-        if inside:
-            candidates.append(zone_record)
-        elif distance <= 1.0:
-            nearby_diagnostics.append(zone_record)
+            "price_position": "inside_box" if distance == 0 else
+                              "above_box" if price > high_box else "below_box",
+            "reason": None if distance == 0 else "near_1h_support_box" if side == "low"
+                      else "near_1h_resistance_box",
+        })
     if not candidates:
-        if nearby_diagnostics:
-            nearest = max(nearby_diagnostics, key=lambda x: x["selection_score"])
-            nearest["qualified"] = False
-            return nearest
-        return {"qualified": False, "reason": "no_valid_1h_swing_zone_at_current_price"}
+        return {"qualified": False, "reason": "no_structural_1h_price_area"}
     return max(candidates, key=lambda x: x["selection_score"])
 
 
@@ -465,9 +436,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     candles = _hourly_candles(asset)
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
     zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False, "reason": "btc_1h_direction_unavailable"}
-    reversal = _hourly_reversal(asset, direction, zone) if zone.get("qualified") else {
-        "qualified": False, "continuation_confirmed": False, "confirmation_count": 0,
-        "reason": "no_active_1h_zone",
+    # Engine 2 discovers location only. Pivot/reversal confirmation belongs
+    # to Engine 3 and must never veto a structurally valid near-zone candidate.
+    reversal = {
+        "qualified": False, "continuation_confirmed": False,
+        "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
     }
     rejects = []
     if asset.get("data_status") != "ok":
@@ -477,9 +450,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if price is None or price <= 0:
         rejects.append("live_price_unavailable")
     if not zone.get("qualified"):
-        rejects.append(zone.get("reason") or "no_1h_swing_zone")
-    if not reversal.get("qualified"):
-        rejects.append(reversal.get("reason") or "hourly_turn_not_confirmed")
+        rejects.append(zone.get("reason") or "no_1h_price_area")
+
 
     # Score the opportunity only after both location and early-turn evidence.
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
@@ -535,14 +507,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
     box = {
         "qualified": bool(zone.get("qualified")), "timeframe": "1h",
-        "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
-        "location": zone.get("location"), "pivot_price": zone.get("pivot_price"),
-        "pivot_age_bars": zone.get("age_bars"), "pivot_age_minutes": zone.get("age_minutes"),
+        "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
+        "location": zone.get("location"), "pivot_price": None,
+        "pivot_age_bars": None, "pivot_age_minutes": None,
         "allowed_price_box_low": zone.get("zone_low"), "allowed_price_box_high": zone.get("zone_high"),
         "supply_demand_zone_low": zone.get("zone_low"), "supply_demand_zone_high": zone.get("zone_high"),
         "current_price": price, "distance_atr": zone.get("distance_atr"),
-        "zone_score": zone.get("zone_score"), "pivot_shape": zone.get("pivot_shape"),
-        "price_box_rule": "confirmed_1h_swing_zone_rebuilt_each_cycle",
+        "zone_score": zone.get("zone_score"), "pivot_shape": "deferred_to_engine3",
+        "price_box_rule": "1h_price_interaction_area_with_soft_2_atr_proximity_scoring; pivot_confirmation_deferred_to_engine3",
     }
     return {
         "symbol": symbol, "direction": direction,
@@ -701,19 +673,19 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. Asset 1H confirmed swing support/resistance box and price location plus moderate 1H turn confirmation are admission requirements. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank only admitted assets.",
+                "policy": "BTC 1H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance price-interaction areas and scores proximity smoothly up to 2 ATR; no confirmed pivot or reversal is required. Engine 3 owns pivot, reversal and entry confirmation. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["BTC_1H_direction", "confirmed_1h_swing_zone", "price_inside_box",
-                                     "two_of_four_1h_turn_confirmations", "aligned_24h_return",
+                "ranking_priority": ["BTC_1H_direction", "1h_price_interaction_area", "soft_price_proximity_up_to_2_ATR",
+                                     "aligned_24h_return",
                                      "daily_and_hourly_ADX_ER", "zone_quality", "liquidity"],
                 "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
                                   "hourly_adx_er": 12, "zone_quality": 25,
                                   "turn_confirmation": 20, "4h_confluence": 8,
                                   "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle using confirmed 1H pivots, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Price must be in/at the box. Turn confirmation requires 2/4 clues, including at least one of RSI/MACD; no single indicator is a veto.",
+                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Price may be inside or up to 2 ATR away, with distance scored continuously. Pivot/reversal confirmation is deferred to Engine 3.",
             },
             "universe_count": len(assets), "scored_count": len(scoring_assets),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -733,7 +705,7 @@ class TrendIntelligenceEngine:
                 "wave2_watchlist": [],
             },
             "handoff_to_engine3": {
-                "instruction": "Engine 2 hands off only BTC-1H-direction candidates with a confirmed 1H swing box, price location and moderate turn confirmation. Engine 3 owns entry timing and final signal.",
+                "instruction": "Engine 2 hands off BTC-1H-direction candidates with a valid 1H price-interaction area and soft proximity score. Engine 3 confirms pivots, reversal, entry timing and final signal.",
                 "candidate_symbols": [x["symbol"] for x in selected],
                 "wave2_review_symbols": [],
             },
