@@ -293,7 +293,10 @@ def send_top20_candidates() -> None:
          str(item.get("direction") or ""))
         for item in (document.get("active_candidates") or [])
     ]
-    btc_hourly_direction = (((((engine1_context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}).get("direction"))
+    btc_snapshot = engine1_context.get("btc") or {}
+    btc_hourly = (((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
+    btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate_open = bool(gate.get("active"))
     if (
         len(candidates) > 20
@@ -506,10 +509,13 @@ def send_entry_points_report() -> None:
             warnings.append("⚠️ فهرست موتور دوم پس از snapshot موتور سوم تغییر کرده است؛ این گزارش آخرین برنامه‌های محاسبه‌شدهٔ موتور سوم را نشان می‌دهد، نه نامزدهای هنوز پردازش‌نشدهٔ چرخه جدید.")
 
     market_context = status.get("market_context") or {}
-    btc_hourly = (((((market_context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}))
+    btc_snapshot = market_context.get("btc") or {}
+    btc_hourly = (((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
+    btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate = status.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
-    if permitted_direction not in ("bullish", "bearish") or btc_hourly.get("direction") != permitted_direction:
+    if permitted_direction not in ("bullish", "bearish") or btc_hourly_direction != permitted_direction:
         warnings.append("⚠️ جهت یک‌ساعته BTC در snapshot با جهت نامزدها منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
     elif any(plan.get("direction") != permitted_direction for plan in plans):
         warnings.append("⚠️ دست‌کم یک نامزد با جهت مجاز BTC هم‌جهت نیست؛ گزارش برای مشاهده حفظ شده ولی سیگنال صادر نمی‌شود.")
