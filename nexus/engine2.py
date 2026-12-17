@@ -1432,7 +1432,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 2 supplies BTC-daily-aligned 4h candidates only at an active multi-day 1h resistance/support zone. It does not wait for a local 1h reversal trigger; Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
+                "instruction": "Engine 2 supplies BTC-1H-aligned 4h candidates only at an active multi-day 1h resistance/support zone. It does not wait for a local 1h reversal trigger; Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
                 "candidate_symbols": [item["symbol"] for item in selected],
                 "wave2_review_symbols": [],
             },
