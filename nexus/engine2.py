@@ -394,18 +394,16 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         vwap_score = 7.5 * _clamp(1.0-(vwap_distance or 99.0)/0.75) if vwap_distance is not None else 0.0
 
         fib_level = None
-        if side == "low":
-            prior_highs = [p for p in pivots if p["type"] == "high" and p["index"] < last_index]
-            if prior_highs:
-                swing_high = max(prior_highs[-3:], key=lambda row: row["price"])
-                swing_low = cluster["pivots"][-1]["price"]
-                fib_level = swing_high["price"] - 0.618*(swing_high["price"]-swing_low)
-        else:
-            prior_lows = [p for p in pivots if p["type"] == "low" and p["index"] < last_index]
-            if prior_lows:
-                swing_low = min(prior_lows[-3:], key=lambda row: row["price"])
-                swing_high = cluster["pivots"][-1]["price"]
-                fib_level = swing_low["price"] + 0.618*(swing_high["price"]-swing_low["price"])
+        fib_segment = window[max(0, last_index-72):last_index+1]
+        if fib_segment:
+            if side == "low":
+                swing_high = max(row["high"] for row in fib_segment)
+                swing_low = level
+                fib_level = swing_high - 0.618*(swing_high-swing_low)
+            else:
+                swing_low = min(row["low"] for row in fib_segment)
+                swing_high = level
+                fib_level = swing_low + 0.618*(swing_high-swing_low)
         fib_distance = abs(level-fib_level)/atr if fib_level is not None else None
         fib_score = 7.5 * _clamp(1.0-(fib_distance or 99.0)/0.75) if fib_distance is not None else 0.0
         confluence_score = volume_score + vwap_score + fib_score
