@@ -429,6 +429,11 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     gate = TrendIntelligenceEngine._btc_gate(context)
     btc_h1 = (btc.get("timeframes") or {}).get("1h") or {}
     effective_direction = gate.get("direction") or regime_1h.get("direction") or btc_h1.get("direction")
+    effective_stage = gate.get("stage") or regime_1h.get("stage") or btc_h1.get("trend_lifecycle_stage") or btc_h1.get("trend_stage")
+    stage_fa = gate.get("stage_fa") or btc_h1.get("trend_lifecycle_stage_fa") or {
+        "early": "ابتدای روند", "middle": "میانه روند سالم",
+        "late": "انتهای روند", "range": "رنج", "transition": "گذار",
+    }.get(effective_stage, "نامشخص")
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(effective_direction, "نامشخص")
     reason_labels = {
         "btc_1h_data_unavailable": "داده معتبر روند یک‌ساعته بیت‌کوین در دسترس نیست",
@@ -443,7 +448,7 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     h4 = frames.get("4h") or {}
     return {
         "direction": effective_direction or "unknown", "direction_fa": direction_fa,
-        "stage": gate.get("stage", "unknown"), "stage_fa": gate.get("stage_fa", "نامشخص"),
+        "stage": effective_stage or "unknown", "stage_fa": stage_fa,
         "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1h",
         "hourly_context": {
             "1h_direction": h1.get("direction", "unknown"),
