@@ -97,7 +97,9 @@ def format_market_asset_summary(
     daily = snapshot.get("daily_trend") or {}
     frames = snapshot.get("timeframes") or {}
     h1 = frames.get("1h") or {}
-    direction = daily.get("direction")
+    btc_hourly = ((snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
+    is_btc = symbol.upper() == "PF_XBTUSD"
+    direction = btc_hourly.get("direction") if is_btc else daily.get("direction")
     direction = {"صعودی": "bullish", "نزولی": "bearish", "خنثی": "neutral"}.get(direction, direction)
     item = {
         "symbol": symbol, "direction": direction,
@@ -105,7 +107,7 @@ def format_market_asset_summary(
         "hourly": {"return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar")},
         "daily_return_24h_pct": daily.get("return_24h_pct"),
     }
-    raw_stage = daily.get("trend_stage")
+    raw_stage = btc_hourly.get("stage") if is_btc else daily.get("trend_stage")
     stage_fa = {
         "developing": "ابتدای روند", "early": "ابتدای روند", "ابتدا": "ابتدای روند",
         "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "میانه روند": "میانه روند سالم",
@@ -113,13 +115,14 @@ def format_market_asset_summary(
         "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
     }.get(raw_stage, "نامشخص")
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(direction, "نامشخص")
-    return f"{format_asset_summary(item, six_tf)} | روند روزانه: {direction_fa} | مرحله: {stage_fa}"
+    timeframe_label = "یک‌ساعته" if is_btc else "روزانه"
+    return f"{format_asset_summary(item, six_tf)} | روند {timeframe_label}: {direction_fa} | مرحله: {stage_fa}"
 
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
-    """Report only BTC daily direction and lifecycle stage, without other technical indicators."""
-    daily = (btc or {}).get("daily_trend") or {}
-    raw_direction = daily.get("direction")
+    """Report only BTC 1H direction and lifecycle stage, without other technical indicators."""
+    hourly = ((((btc or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    raw_direction = hourly.get("direction")
     direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
                  "صعودی": "صعودی", "نزولی": "نزولی", "خنثی": "خنثی"}.get(raw_direction, "نامشخص")
     stage = {
@@ -127,8 +130,8 @@ def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool
         "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "میانه روند": "میانه روند سالم",
         "late_or_extended": "انتهای روند/کشیده", "late": "انتهای روند/کشیده",
         "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
-    }.get(daily.get("trend_stage"), "نامشخص")
-    return [f"روند روزانه BTC: {direction} | مرحله: {stage}"]
+    }.get(hourly.get("stage"), "نامشخص")
+    return [f"روند یک‌ساعته BTC: {direction} | مرحله: {stage}"]
 
 
 def build_market_context_header(
@@ -139,17 +142,12 @@ def build_market_context_header(
     context = context or {}
     market = context.get("market") or {}
     btc = context.get("btc") or {}
-    daily = btc.get("daily_trend") or {}
     state = market.get("market_state", market.get("regime", "range"))
     state_label = {
         "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC")
-    daily_direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
-    daily_stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
-                   "late_or_extended": "انتهای روند", "range_or_choppy": "رنج",
-                   "neutral": "خنثی"}.get(daily.get("trend_stage"), "نامشخص")
     return [
         "🌍 وضعیت بازار و روند غالب",
         f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
@@ -237,8 +235,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     selected = ranked.get("selected_top_20") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
-    btc_daily = btc.get("daily_trend") or {}
-    permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily.get("direction"), btc_daily.get("direction"))
+    btc_hourly = ((((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}))
+    permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_hourly.get("direction"), btc_hourly.get("direction"))
     if permitted_direction in ("bullish", "bearish"):
         selected = [x for x in selected if x.get("direction") == permitted_direction]
     else:
@@ -265,7 +263,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ),
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۲۰",
-        "مجوز اصلی انتخاب بیست ارز فقط روند روزانه BTC است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند. رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. BTC در 1H/4H مجوز مستقل صادر نمی‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز روزانه BTC باشند.",
+        "مجوز اصلی انتخاب بیست ارز فقط روند یک‌ساعته BTC است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند. رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. BTC در 1H/4H مجوز مستقل صادر نمی‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز یک‌ساعته BTC باشند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست بیست ارز منتخب:",
@@ -296,9 +294,9 @@ def build_entry_report(
         "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
         f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
-        f"جهت روزانه BTC: {daily_direction} | صدور سیگنال فقط به سه تأیید ۱۵M، ۵M و یک‌دقیقه، به‌علاوه هم‌جهتی نهایی BTC وابسته است.",
+        f"جهت یک‌ساعته BTC: {daily_direction} | صدور سیگنال فقط به سه تأیید ۱۵M، ۵M و یک‌دقیقه، به‌علاوه هم‌جهتی نهایی BTC وابسته است.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
-        "با بسته‌شدن تریگر ۱۵M، ارز وارد سبد تأیید یک‌ساعته می‌شود؛ در این مهلت فقط هم‌جهتی ۵M و تأیید یک‌دقیقه بررسی می‌شوند. پس از تکمیل هر دو، فقط جهت روزانه BTC کنترل و سیگنال فوراً صادر می‌شود؛ پایان مهلت یک‌ساعته سبد را می‌بندد.",
+        "با بسته‌شدن تریگر ۱۵M، ارز وارد سبد تأیید یک‌ساعته می‌شود؛ در این مهلت فقط هم‌جهتی ۵M و تأیید یک‌دقیقه بررسی می‌شوند. پس از تکمیل هر دو، فقط جهت یک‌ساعته BTC کنترل و سیگنال فوراً صادر می‌شود؛ پایان مهلت یک‌ساعته سبد را می‌بندد.",
         "حد ضرر ۱۵دقیقه و اهداف ساختاری ۱ساعته در صورت موجود بودن محاسبه و گزارش می‌شوند؛ نبود یا نامعتبر بودن آن‌ها شرط رد سیگنال نیست. نسبت سود به ریسک و زیان مارجین در 10x نیز فقط اطلاعاتی‌اند؛ شرط ورود لمس محدوده برنامه‌ریزی نیست.",
         "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
@@ -323,11 +321,11 @@ def build_entry_report(
         "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
         "waiting_for_1m_macd_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی یک دقیقه",
         "waiting_for_two_post_trigger_confirmations": "تریگر ۱۵ دقیقه فعال؛ منتظر دو تأیید ۵ دقیقه و MACD یک‌دقیقه در سبد یک‌ساعته",
-        "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی جهت روزانه BTC",
-        "waiting_for_btc_daily_direction": "سه تأیید فنی کامل؛ منتظر هم‌جهتی جهت روزانه BTC",
+        "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی جهت یک‌ساعته BTC",
+        "waiting_for_btc_1h_direction": "سه تأیید فنی کامل؛ منتظر هم‌جهتی جهت یک‌ساعته BTC",
         "waiting_for_valid_live_risk_geometry": "سه تأیید فنی و جهت BTC کامل؛ حد ضرر/هدف ساختاری در قیمت زنده معتبر نیست",
         "swing_box_exit": "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد از پایش فعال موتور سوم حذف شد",
-        "three_technical_confirmations_and_btc_daily_alignment": "سه تأیید فنی و جهت روزانه BTC کامل؛ سیگنال صادر شده",
+        "three_technical_confirmations_and_btc_1h_alignment": "سه تأیید فنی و جهت یک‌ساعته BTC کامل؛ سیگنال صادر شده",
         "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
         "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
         "waiting_for_valid_live_entry_price": "قیمت زنده خارج از محدوده معتبر بین حد ضرر و هدف است؛ ورود بازار فعلاً معتبر نیست",
