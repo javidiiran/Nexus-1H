@@ -32,6 +32,7 @@ from .engine1 import _closed_candles, _snapshot, _returns
 ENGINE1_PATH = "data/engine1_latest.json"
 ENGINE1_STATE_PATH = "data/engine1_state.json"
 ENGINE2_PATH = "data/engine2_candidates.json"
+ENGINE2_FILTER_REPORT_PATH = "data/engine2_filter_report.json"
 ENGINE3_STATE_PATH = "data/engine3_state.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
@@ -713,6 +714,89 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
     return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
 
 
+def _build_engine2_filter_report(
+    raw_result: dict[str, Any], active: list[dict[str, Any]], generated_at: str
+) -> dict[str, Any]:
+    """Explain every Engine 2 admission/rejection without changing selection rules."""
+    evaluations = [item for item in (raw_result.get("all_asset_evaluations") or []) if isinstance(item, dict)]
+    reasons: dict[str, int] = {}
+    zone_rejections: dict[str, int] = {}
+    scored = 0
+    btc_gate_excluded = 0
+    zone_qualified = 0
+    per_asset = []
+    active_keys = {_candidate_key(item) for item in active}
+    for item in evaluations:
+        if item.get("evaluation_status") == "scored":
+            scored += 1
+        if item.get("phase") == "skipped_by_btc_regime_gate":
+            btc_gate_excluded += 1
+        rejection_reasons = list(dict.fromkeys(str(x) for x in (item.get("rejection_reasons") or [])))
+        for reason in rejection_reasons:
+            reasons[reason] = reasons.get(reason, 0) + 1
+        setup = item.get("discovery_setup") or {}
+        zone = setup.get("zone") or {}
+        if zone.get("qualified") is True:
+            zone_qualified += 1
+        else:
+            zone_reason = str(zone.get("reason") or "zone_not_qualified")
+            zone_rejections[zone_reason] = zone_rejections.get(zone_reason, 0) + 1
+        symbol = str(item.get("symbol") or item.get("source_key") or "UNKNOWN").upper()
+        per_asset.append({
+            "symbol": symbol, "direction": item.get("direction"),
+            "evaluation_status": item.get("evaluation_status"),
+            "eligible": bool(item.get("eligible")),
+            "selected_or_retained": _candidate_key(item) in active_keys,
+            "rejection_reasons": rejection_reasons,
+            "zone": {
+                "qualified": bool(zone.get("qualified")), "reason": zone.get("reason"),
+                "location": zone.get("location"), "distance_atr": zone.get("distance_atr"),
+                "zone_score": zone.get("zone_score"), "zone_low": zone.get("zone_low"),
+                "zone_high": zone.get("zone_high"),
+            },
+        })
+    diagnostics = raw_result.get("selection_diagnostics") or {}
+    return {
+        "generated_at": generated_at, "btc_gate": raw_result.get("btc_gate") or {},
+        "universe_count": raw_result.get("universe_count", len(evaluations)),
+        "scored_count": scored, "btc_gate_excluded_count": btc_gate_excluded,
+        "zone_qualified_count": zone_qualified,
+        "zone_rejected_count": max(0, scored - zone_qualified),
+        "eligible_count": raw_result.get("eligible_count", 0),
+        "newly_selected_count": sum(1 for item in active if not item.get("retained")),
+        "retained_count": sum(1 for item in active if item.get("retained")),
+        "selected_count": len(active),
+        "rejection_counts": dict(sorted(reasons.items(), key=lambda pair: (-pair[1], pair[0]))),
+        "zone_rejection_counts": dict(sorted(zone_rejections.items(), key=lambda pair: (-pair[1], pair[0]))),
+        "diagnostics": diagnostics,
+        "per_asset": sorted(per_asset, key=lambda row: (row["eligible"], row["symbol"])),
+    }
+
+
+def _engine2_filter_report_text(document: dict[str, Any]) -> str:
+    report = document.get("filter_report_summary") or {}
+    reasons = report.get("rejection_counts") or {}
+    zone_reasons = report.get("zone_rejection_counts") or {}
+    lines = [
+        "📋 گزارش فیلترهای کاشف ارز | موتور دوم",
+        f"کل بازار ورودی: {report.get('universe_count', 0)}",
+        f"بررسی‌شده: {report.get('scored_count', 0)} | ردشده به‌علت مجوز BTC: {report.get('btc_gate_excluded_count', 0)}",
+        f"محدوده حمایت/مقاومت تأییدشده: {report.get('zone_qualified_count', 0)} | ردشده در تشخیص محدوده: {report.get('zone_rejected_count', 0)}",
+        f"واجد شرایط نهایی: {report.get('eligible_count', 0)} | انتخاب جدید: {report.get('newly_selected_count', 0)} | حفظ‌شده: {report.get('retained_count', 0)}",
+        "بیشترین دلایل حذف:",
+    ]
+    top_reasons = list(reasons.items())[:8]
+    if top_reasons:
+        lines.extend(f"• {reason}: {count}" for reason, count in top_reasons)
+    else:
+        lines.append("• هنوز داده تشخیصی ثبت نشده است.")
+    if zone_reasons:
+        lines.append("دلایل رد محدوده ۱ساعته:")
+        lines.extend(f"• {reason}: {count}" for reason, count in list(zone_reasons.items())[:6])
+    lines.append("جزئیات تک‌تک ارزها در data/engine2_filter_report.json ذخیره شده است.")
+    return "\n".join(lines)
+
+
 def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     gate = document.get("btc_gate") or {}
     permitted_direction = gate.get("direction")
@@ -747,6 +831,8 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         ),
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
         "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال بلافاصله پس از تأیید تریگر ۱۵M، هم‌جهتی ۵M و روند یک‌دقیقه صادر می‌شود؛ BTC فقط اطلاعات زمینه‌ای است.",
+        "",
+        _engine2_filter_report_text(document),
         "",
     ]
     if not gate.get("active"):
@@ -1127,6 +1213,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
 
     gate = dict(raw_result.get("btc_gate") or {})
+    filter_report = _build_engine2_filter_report(raw_result, active, utc_now().isoformat())
+    save_json(
+        ENGINE2_FILTER_REPORT_PATH, filter_report, token, repository,
+        "Publish NEXUS Engine 2 per-asset filter diagnostics",
+    )
     document = {
         "schema_version": "nexus.engine2.candidates.v2",
         "engine": "engine2_btc_gated_multi_day_1h_swing_zone_selector",
@@ -1158,6 +1249,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
+        "filter_report_summary": {
+            key: value for key, value in filter_report.items()
+            if key not in ("per_asset", "diagnostics")
+        },
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
         "policy": "New selection is owned by Engine 2: BTC 1H direction and early/middle stage, asset 1h direction confirmed by its 4h and matching BTC 1H direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC 1H direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
