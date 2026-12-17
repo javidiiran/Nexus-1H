@@ -6,6 +6,8 @@ from collections import Counter
 from datetime import datetime,timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nexus.market_data import KrakenPublicClient
 from nexus.engine2 import _e2_atr
 
