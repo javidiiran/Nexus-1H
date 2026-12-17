@@ -726,7 +726,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "روند طلا / XAUT:",
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"جهت مجاز BTC بر پایه روند یک‌ساعته: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         (
             "⏱️ آلارم زمان‌بندی BTC در ۱ساعته: "
             + ("سطح جهت‌دار در حال آزمون است" if (document.get("btc_timing_alarm") or {}).get("near_level") else "هنوز سطح فعال نزدیک قیمت تأیید نشده")

@@ -31,7 +31,10 @@ class TelegramReportTests(unittest.TestCase):
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         }}
         report = build_telegram_report(
-            ranked, six_tf, market_context={"btc": {"daily_trend": {"direction": "bullish"}}}
+            ranked, six_tf, market_context={"btc": {"daily_trend": {"direction": "bullish"},
+                "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                    "status": "ok", "direction": "bullish", "stage": "early",
+                }}}}}
         )
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
@@ -74,7 +77,10 @@ class TelegramReportTests(unittest.TestCase):
             "btc": {"timeframes": {
                 "1h": {"direction": "صعودی", "trend_score": 72, "trend_stage": "ابتدا"},
                 "4h": {"direction": "صعودی", "trend_score": 68},
-            }, "daily_trend": {"direction": "صعودی", "trend_stage": "ابتدا"}},
+            }, "daily_trend": {"direction": "صعودی", "trend_stage": "ابتدا"},
+                "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                    "status": "ok", "direction": "bullish", "stage": "early",
+                }}}},
             "assets": {"PF_XAUTUSD": {"last_price": 2500, "timeframes": {
                 "1h": {"direction": "صعودی"}, "4h": {"direction": "صعودی"}}}},
         }
@@ -137,7 +143,7 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانه روند سالم سالم", report)
+            self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانه روند سالم", report)
             self.assertNotIn("روند 1H BTC", report)
             self.assertNotIn("تأیید 4H BTC", report)
             self.assertNotIn("اطمینان:", report)
@@ -175,7 +181,10 @@ class TelegramReportTests(unittest.TestCase):
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
-        engine2 = build_telegram_report(ranked, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
+        engine2 = build_telegram_report(ranked, six_tf, {"btc": {"daily_trend": {"direction": "bullish"},
+                    "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                        "status": "ok", "direction": "bullish", "stage": "early",
+                    }}}}})
         self.assertIn("⚪⚪⚪⚪⚪⚪", engine2)
         self.assertIn("Technical Rating ALL", engine2)
         self.assertIn("PF_TESTUSD", engine2)

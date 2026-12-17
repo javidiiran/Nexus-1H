@@ -204,6 +204,9 @@ class TelegramControllerTests(unittest.TestCase):
         engine1 = {"generated_at": stamp,
                    "btc": {"symbol": "PF_XBTUSD", "last_price": 90000,
                            "daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 2.0},
+                           "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                               "status": "ok", "direction": "bullish", "stage": "early",
+                           }}},
                            "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
                            "technical_rating": {"ratings": {tf: "BULLISH" for tf in ("5m","15m","30m","1h","4h","1d")}}},
                    "assets": {"PF_XAUTUSD": {"symbol": "PF_XAUTUSD", "last_price": 2600,

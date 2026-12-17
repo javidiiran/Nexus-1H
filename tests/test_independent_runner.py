@@ -873,6 +873,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         ratings = {tf: "BULLISH" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
         btc = {"symbol": "PF_XBTUSD", "data_status": "ok", "last_price": 90000,
                "daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 2.0},
+               "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                   "status": "ok", "direction": "bullish", "stage": "early",
+               }}},
                "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
                "technical_rating": {"ratings": ratings}}
         xaut = {"symbol": "PF_XAUTUSD", "data_status": "ok", "last_price": 2600,
@@ -892,7 +895,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
-                    "timeframes": {}, "daily_trend": {"direction": "bullish"}}
+                    "timeframes": {}, "daily_trend": {"direction": "bullish"},
+                    "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                        "status": "ok", "direction": "bullish", "stage": "middle",
+                    }}}}
         event = {
             "symbol": "PF_TESTUSD", "direction": "bullish", "candidate_score": 81.5, "signal_at": "now",
             "live_price": 100.0, "entry_price": 99.0, "entry_zone": {"low": 98.8, "high": 99.2},
@@ -924,7 +930,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
-        self.assertIn("مجوز نهایی BTC بر اساس جهت روزانه: تأیید شد", message)
+        self.assertIn("مجوز نهایی BTC بر اساس جهت یک‌ساعته: تأیید شد", message)
         self.assertIn("حجم 5M: 1.35x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)", message)
         self.assertIn("حجم تریگر 15M: 1.60x میانگین | مشارکت در امتیاز تریگر: بله", message)
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)

@@ -23,13 +23,13 @@ def closed_gate():
     return {
         "active": False, "direction": "neutral", "stage": "range_or_choppy",
         "stage_fa": "رنج", "confidence": 0,
-        "rejection_reasons": ["btc_daily_is_neutral_or_range"],
+        "rejection_reasons": ["btc_1h_is_neutral_or_range"],
     }
 
 
 class EngineHandoffTests(unittest.TestCase):
     def _run_engine2(self, previous, engine3_state, raw_result, price=101.0, atr=2.0, swing_low_age=2):
-        previous.setdefault("btc_daily_direction", "bullish")
+        previous.setdefault("btc_hourly_direction", "bullish")
         btc_direction = (raw_result.get("btc_gate") or {}).get("direction") or "neutral"
         btc_stage = (raw_result.get("btc_gate") or {}).get("stage") or "persistent"
         context = {
@@ -109,7 +109,7 @@ class EngineHandoffTests(unittest.TestCase):
         old.update({"symbol": "PF_OLDUSD", "direction": "bearish"})
         previous = {
             "candidate_set_hash": "old-hash",
-            "btc_daily_direction": "bearish",
+            "btc_hourly_direction": "bearish",
             "active_candidates": [old],
             "resolved_blocks": {},
         }

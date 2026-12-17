@@ -16,7 +16,10 @@ class ReportingRegressionTests(unittest.TestCase):
             }],
         }
         report = build_telegram_report(ranked, {}, {
-            "market": {}, "btc": {"daily_trend": {"direction": "bullish"}}, "assets": {}
+            "market": {}, "btc": {"daily_trend": {"direction": "bullish"},
+                "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                    "status": "ok", "direction": "bullish", "stage": "early",
+                }}}}, "assets": {}
         })
         self.assertNotIn("هشدار امتیاز بسیار بالا", report)
         self.assertIn("PF_TESTUSD", report)
@@ -32,6 +35,9 @@ class ReportingRegressionTests(unittest.TestCase):
         btc = {
             "symbol": "PF_XBTUSD", "last_price": 90000,
             "daily_trend": {"direction": "bullish", "trend_stage": "persistent", "return_24h_pct": 2.5},
+            "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                "status": "ok", "direction": "bullish", "stage": "middle",
+            }}},
             "timeframes": {"1h": {"trend_score": 75, "momentum_pct": {"1bar": 0.8}}},
             "technical_rating": {"ratings": ratings},
         }
@@ -48,7 +54,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("مرحله: میانه روند سالم", btc_line)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", btc_line)
         self.assertNotIn("5m=صعودی", btc_line)
-        self.assertIn("روند روزانه: صعودی | مرحله: میانه روند سالم", btc_line)
+        self.assertIn("روند یک‌ساعته: صعودی | مرحله: میانه روند سالم", btc_line)
         header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
         joined = "\n".join(header)
         self.assertIn("🟢 PF_XBTUSD", joined)
@@ -102,7 +108,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("شاخص خالص پهنای بازار", report)
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
-        self.assertIn("روند روزانه BTC: نزولی | مرحله: انتهای روند", report)
+        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: میانه روند سالم", report)
         self.assertNotIn("تأیید 4H BTC", report)
         self.assertNotIn("قدرت: زیاد", report)
         self.assertNotIn("ADX", report)
