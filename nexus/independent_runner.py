@@ -736,11 +736,12 @@ def _build_engine2_filter_report(
             reasons[reason] = reasons.get(reason, 0) + 1
         setup = item.get("discovery_setup") or {}
         zone = setup.get("zone") or {}
-        if zone.get("qualified") is True:
-            zone_qualified += 1
-        else:
-            zone_reason = str(zone.get("reason") or "zone_not_qualified")
-            zone_rejections[zone_reason] = zone_rejections.get(zone_reason, 0) + 1
+        if item.get("evaluation_status") == "scored":
+            if zone.get("qualified") is True:
+                zone_qualified += 1
+            else:
+                zone_reason = str(zone.get("reason") or "zone_not_qualified")
+                zone_rejections[zone_reason] = zone_rejections.get(zone_reason, 0) + 1
         symbol = str(item.get("symbol") or item.get("source_key") or "UNKNOWN").upper()
         per_asset.append({
             "symbol": symbol, "direction": item.get("direction"),
