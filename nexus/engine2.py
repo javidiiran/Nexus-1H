@@ -901,9 +901,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  direction_override: str | None = None) -> dict[str, Any]:
     """Discover assets at a qualified multi-day 1h S/R test.
 
-    BTC 1h direction and the asset's 4h alignment define the permitted
-    continuation regime. A local 1h reversal trigger is deliberately not an
-    Engine 2 admission gate; Engine 3 owns entry timing and confirmation.
+    BTC 1h direction defines the permitted side. Candidate 1h support/resistance
+    is the only price-location admission gate; candidate 4h, daily ADX/ER and
+    other independent indicators rank already-qualified locations. Engine 3
+    owns entry timing and confirmation.
     """
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
@@ -1469,7 +1470,7 @@ class TrendIntelligenceEngine:
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_continuation_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission, an active multi-day 1h support/resistance cluster. No local 1h reversal trigger is required; ADX/ER and smoothness only rank eligible assets.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission and the primary multi-factor 1h support/resistance zone gate. Same-direction daily return top-10 ranks first, daily ADX+ER ranks second; no lower-timeframe or local reversal trigger is required."
             },
             "selected_top_20": selected,
             "daily_leader_review": {
