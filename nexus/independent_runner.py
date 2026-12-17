@@ -835,8 +835,11 @@ def _swing_persistence_setup(
     stored_setup: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Retain an admitted candidate only while price stays in its immutable multi-day 1h S/R box."""
-    if direction not in ("bullish", "bearish") or not isinstance(asset, dict):
+    if direction not in ("bullish", "bearish"):
         return None
+    # Missing per-coin data is not proof that price left the box. Preserve an
+    # incumbent with a valid stored 1H box until a fresh quote can be checked.
+    asset = asset if isinstance(asset, dict) else {}
     stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
     stored_low, stored_high = stored.get("allowed_price_box_low"), stored.get("allowed_price_box_high")
     # Engine 2 defers pivot confirmation to Engine 3, so its original
