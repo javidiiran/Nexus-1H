@@ -126,7 +126,7 @@ def format_market_asset_summary(
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
     """Report only BTC 1H direction and lifecycle stage, without other technical indicators."""
     btc_data = btc or {}
-    hourly = ((((btc_data.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
+    hourly = ((btc_data.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_h1 = (btc_data.get("timeframes") or {}).get("1h") or {}
     raw_direction = hourly.get("direction") or btc_h1.get("direction")
     direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
@@ -240,7 +240,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     selected = ranked.get("selected_top_20") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
-    btc_hourly = ((((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}))
+    btc_hourly = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_h1 = (btc.get("timeframes") or {}).get("1h") or {}
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_hourly_direction, btc_hourly_direction)
