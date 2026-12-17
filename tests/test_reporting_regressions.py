@@ -82,7 +82,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("نامزد و برنامه ورود حفظ شده", report)
         self.assertIn("برنامه کامل: 1/1", report)
 
-    def test_market_transition_includes_numeric_breadth_and_btc_daily_context(self):
+    def test_market_transition_includes_numeric_breadth_and_btc_hourly_context(self):
         context = {
             "generated_at": "2026-12-15T11:00:00Z",
             "market": {
