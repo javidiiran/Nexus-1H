@@ -371,6 +371,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(documents[-1]["selected_top_20"][0]["candidate_id"], "incumbent-1")
         self.assertTrue(documents[-1]["selected_top_20"][0]["retained"])
         self.assertEqual(documents[-1]["btc_hourly_direction"], "bullish")
+        send.assert_not_called()
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
