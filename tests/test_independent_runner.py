@@ -842,7 +842,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_called_once()
         message = send.call_args.args[0]
         self.assertIn("جهت قبلی BTC: صعودی ← جهت جدید: نزولی", message)
-        self.assertIn("این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است", message)
+        self.assertIn("این اعلان فقط اطلاع‌رسانی تغییر جهت یک‌ساعته BTC است", message)
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
@@ -855,7 +855,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "123"
         }):
-            self.assertTrue(send_telegram("BTC daily direction changed"))
+            self.assertTrue(send_telegram("BTC 1H direction changed"))
         payload = post.call_args.kwargs["json"]
         self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
         self.assertEqual(
@@ -888,7 +888,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
         self.assertNotIn("5m=صعودی", report)
-        self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
+        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", report)
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
@@ -1106,7 +1106,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(len(saved_status), 1)
         self.assertEqual(saved_status[0]["candidate_count"], 1)
         self.assertEqual(len(saved_status[0]["plans"]), 1)
-        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_daily_gate_active"])
+        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_1h_gate_active"])
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"swing_setup": {
