@@ -1041,7 +1041,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if di_aligned is True:
         evidence.append("1h_directional_DI_confirmation")
     if daily_leader:
-        evidence.append("daily_mover_secondary_context")
+        evidence.append("daily_mover_top10_same_direction_gold_priority")
 
     phase = "bearish_correction_near_resistance" if direction == "bearish" else "bullish_correction_near_support"
     return {
@@ -1270,7 +1270,11 @@ class TrendIntelligenceEngine:
         valid_movers = [(key, value) for key, value in movers if value is not None]
         top_gainers = sorted((x for x in valid_movers if x[1] > 0), key=lambda x: x[1], reverse=True)[:10]
         top_losers = sorted((x for x in valid_movers if x[1] < 0), key=lambda x: x[1])[:10]
-        daily_leaders = {key for key, _ in top_gainers + top_losers}
+        # Gold priority is direction-sensitive: BUY only matches top gainers;
+        # SELL only matches top losers. The opposite-side top-10 is not a bonus.
+        daily_leaders = {
+            key for key, _ in (top_gainers if btc_direction == "bullish" else top_losers)
+        }
 
         evaluations = []
         for source_key, asset in scoring_assets.items():
@@ -1293,13 +1297,37 @@ class TrendIntelligenceEngine:
                 item["symbol"] = symbol
 
         eligible = [item for item in evaluations if item.get("eligible") is True]
-        # All admission conditions have already passed. ADX/ER/smoothness are
-        # ranking dimensions only and cannot admit an otherwise rejected asset.
+        # Purple marker identifies the ten strongest daily ADX+ER candidates
+        # after all discovery gates; it never changes eligibility.
+        daily_adx_er_top10 = {
+            id(item) for item in sorted(
+                eligible,
+                key=lambda row: float((row.get("components") or {}).get("daily_adx_er_priority") or 0.0),
+                reverse=True,
+            )[:10]
+        }
+        for item in eligible:
+            gold = bool(item.get("daily_leader"))
+            purple = id(item) in daily_adx_er_top10
+            base_score = float(item.get("score") or 0.0)
+            bonus = (10.0 if gold else 0.0) + (5.0 if purple else 0.0)
+            item["daily_mover_top10_aligned"] = gold
+            item["daily_adx_er_top10"] = purple
+            item["score_before_priority_bonus"] = round(base_score, 2)
+            item["priority_bonus"] = bonus
+            item["score"] = round(min(100.0, base_score + bonus), 2)
+            components = item.setdefault("components", {})
+            components["daily_mover_top10_aligned"] = gold
+            components["daily_adx_er_top10"] = purple
+            components["daily_priority_bonus"] = bonus
+        # Gold daily-mover membership is the first ranking key. Daily ADX+ER
+        # strength follows it; the remaining existing ranking order is preserved.
         eligible.sort(key=lambda item: (
+            bool(item.get("daily_mover_top10_aligned")),
             (item.get("components") or {}).get("daily_adx_er_priority", 0.0),
+            item.get("score", 0.0),
             (item.get("trend_quality") or {}).get("6h", {}).get("quality", 0.0),
             (item.get("trend_quality") or {}).get("1h", {}).get("quality", 0.0),
-            item.get("score", 0.0),
             (item.get("components") or {}).get("zone_quality", 0.0),
             (item.get("components") or {}).get("zone_freshness", 0.0),
             item.get("quote_volume_24h") or 0.0,
@@ -1378,7 +1406,7 @@ class TrendIntelligenceEngine:
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
-                    "daily_ADX_plus_directionally_aligned_ER_first_priority_among_zone_qualified_only",
+                    "daily_mover_top10_same_direction_gold_priority_then_daily_ADX_ER_top10_purple_priority",
                     "6h_ADX_ER_then_1h_multi_day_ER_24h_72h_168h",
                     "1h_zone_quality_freshness_and_trend_strength",
                     "pivot_sequence_Bollinger_Donchian_anchored_VWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
@@ -1425,7 +1453,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected,
             "daily_leader_review": {
-                "policy": "Daily movers are secondary context only and cannot bypass discovery conditions.",
+                "policy": "Same-direction top-10 daily movers receive first ranking priority and a gold marker; top-10 daily ADX+ER receive the next ranking priority and a purple marker. Neither bypasses discovery conditions.",
                 "gainers": [{"symbol": key, "return_24h_pct": value} for key, value in top_gainers],
                 "losers": [{"symbol": key, "return_24h_pct": value} for key, value in top_losers],
                 "wave2_watchlist": [],
