@@ -274,14 +274,14 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             invalidated = any(x["close"] < low_box-0.20*atr for x in window[points[-1]["index"]+1:])
             location = "1h_support"
             # Price must be in or immediately approaching the support box.
-            inside = low_box-0.10*atr <= price <= high_box+0.10*atr
-            wrong_side = price < low_box-0.10*atr
+            inside = low_box <= price <= high_box
+            wrong_side = price < low_box
             distance = max(0.0, (price-high_box)/atr)
         else:
             invalidated = any(x["close"] > high_box+0.20*atr for x in window[points[-1]["index"]+1:])
             location = "1h_resistance"
-            inside = low_box-0.10*atr <= price <= high_box+0.10*atr
-            wrong_side = price > high_box+0.10*atr
+            inside = low_box <= price <= high_box
+            wrong_side = price > high_box
             distance = max(0.0, (low_box-price)/atr)
         if invalidated or wrong_side or not inside:
             continue
