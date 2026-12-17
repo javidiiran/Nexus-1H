@@ -370,7 +370,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertIn("insufficient_multi_day_1h_ohlcv_or_atr",
                       item["discovery_setup"]["zone"]["reason"])
 
-    def test_wrong_pivot_sequence_is_rejected_even_when_zone_is_qualified(self):
+    def test_wrong_pivot_sequence_does_not_veto_a_valid_price_zone(self):
         asset = candidate(direction="bearish")
         def wrong_shape(_asset, _direction):
             zone = test_hourly_zone(_asset, _direction)
@@ -379,12 +379,15 @@ class Engine2DiscoveryTests(unittest.TestCase):
         with patch("nexus.engine2._hourly_swing_zone", side_effect=wrong_shape):
             item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
-        self.assertEqual(item["discovery_setup"]["zone"]["pivot_shape"], "higher_high")
+        self.assertNotIn(
+            "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
+            item["rejection_reasons"],
+        )
 
     def test_pivot_zone_tolerance_is_calibrated(self):
         self.assertEqual(PIVOT_ZONE_TOLERANCE_ATR, 0.20)
 
-    def test_pivot_sequence_at_a_different_price_zone_is_rejected(self):
+    def test_pivot_sequence_at_a_different_price_zone_is_diagnostic_not_a_hard_gate(self):
         asset = candidate(direction="bearish")
         def detached_shape(_asset, _direction):
             zone = test_hourly_zone(_asset, _direction)
@@ -395,6 +398,23 @@ class Engine2DiscoveryTests(unittest.TestCase):
             item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         self.assertFalse(item["discovery_setup"]["zone"]["pivot_sequence_in_selected_zone"])
+
+    def test_same_direction_daily_mover_top10_ranks_before_daily_adx_er(self):
+        assets = {}
+        for index in range(11):
+            item = candidate(f"PF_RANK{index:02d}USD", "bullish",
+                             er=0.15 if index == 0 else 0.90)
+            item["daily_trend"]["return_24h_pct"] = 20.0-index if index < 10 else 0.1
+            item["daily_trend"]["adx14"] = 15.0 if index == 0 else 38.0
+            assets[item["symbol"]] = item
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            result = TrendIntelligenceEngine().run(context(assets, "bullish"))
+        selected = result["selected_top_20"]
+        first_daily_leader = next(x for x in selected if x["symbol"] == "PF_RANK00USD")
+        last_daily_mover = next(x for x in selected if x["symbol"] == "PF_RANK10USD")
+        self.assertTrue(first_daily_leader["daily_mover_top10_aligned"])
+        self.assertFalse(last_daily_mover["daily_mover_top10_aligned"])
+        self.assertLess(first_daily_leader["rank"], last_daily_mover["rank"])
 
     def test_daily_adx_er_is_the_primary_rank_key_after_hard_gates(self):
         strong_daily = candidate("PF_DAILYUSD", "bullish", er=0.85, score=25)
@@ -563,7 +583,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
-        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "1h_primary_multi_day_support_resistance_zone")
+        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "multi_factor_1h_support_resistance_zone")
         self.assertIn("secondary ranking confluence only",
                       result["selection_policy"]["timeframe_15m_policy"])
 
