@@ -427,7 +427,9 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     regime_1h = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     smc = btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(regime_1h.get("direction"), "نامشخص")
+    btc_h1 = (btc.get("timeframes") or {}).get("1h") or {}
+    effective_direction = gate.get("direction") or regime_1h.get("direction") or btc_h1.get("direction")
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(effective_direction, "نامشخص")
     reason_labels = {
         "btc_1h_data_unavailable": "داده معتبر روند یک‌ساعته بیت‌کوین در دسترس نیست",
         "btc_1h_data_stale": "داده یک‌ساعته بیت‌کوین قدیمی است",
@@ -440,7 +442,7 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     h1 = frames.get("1h") or {}
     h4 = frames.get("4h") or {}
     return {
-        "direction": regime_1h.get("direction", "unknown"), "direction_fa": direction_fa,
+        "direction": effective_direction or "unknown", "direction_fa": direction_fa,
         "stage": gate.get("stage", "unknown"), "stage_fa": gate.get("stage_fa", "نامشخص"),
         "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1h",
         "hourly_context": {
@@ -462,10 +464,13 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
 
 def _btc_three_state(context: dict[str, Any]) -> str:
     """Return BTC's actual 1H regime direction, independent of the admission stage."""
-    regime = (context.get("btc") or {}).get("regime_analysis") or {}
+    btc = context.get("btc") or {}
+    regime = btc.get("regime_analysis") or {}
     hourly = (regime.get("timeframes") or {}).get("1h") or {}
     if regime.get("status") != "ok" or hourly.get("status") != "ok":
-        return "unknown"
+        hourly = (btc.get("timeframes") or {}).get("1h") or {}
+        if hourly.get("status") not in (None, "ok"):
+            return "unknown"
     direction = str(hourly.get("direction") or "unknown").lower()
     if direction in ("bullish", "bearish"):
         return direction
@@ -738,7 +743,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "",
     ]
     if not gate.get("active"):
-        lines.append("پذیرش نامزد جدید متوقف است؛ جهت روزانه یا مرحلهٔ روند BTC فعلاً مجوز انتخاب تازه نمی‌دهد.")
+        lines.append("پذیرش نامزد جدید متوقف است؛ جهت یا مرحلهٔ روند یک‌ساعته BTC فعلاً مجوز انتخاب تازه نمی‌دهد.")
         lines.append("نامزدهای قبلی فقط تا وقتی جهت یک‌ساعته BTC تغییر نکرده و قیمت داخل باکس ثابت سویینگ ۱۵/۳۰ دقیقه است حفظ می‌شوند؛ مجوز سیگنال نهایی جداگانه کنترل می‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
