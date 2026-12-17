@@ -13,7 +13,7 @@ class TelegramReportTests(unittest.TestCase):
             "selected_top_20": [{
                 "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
                 "phase": "leader_wave2_early", "score": 91.2,
-                "daily_leader": True,
+                "daily_leader": True, "daily_mover_top10_aligned": True, "daily_adx_er_top10": True,
                 "daily": {"adx14": 31.0, "efficiency_ratio_7d": 0.62,
                           "efficiency_ratio_14d": 0.55,
                           "directional_consistency_7d": 0.86,
@@ -36,7 +36,7 @@ class TelegramReportTests(unittest.TestCase):
                     "status": "ok", "direction": "bullish", "stage": "early",
                 }}}}}
         )
-        self.assertIn("🟢 PF_TESTUSD", report)
+        self.assertIn("🟡🟣🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertNotIn("شروع موج دوم", report)
         self.assertIn("⚪⚪⚪⚪⚪⚪", report)

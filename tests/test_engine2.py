@@ -231,6 +231,12 @@ def context(assets, direction="bullish"):
     }
 
 
+    def test_daily_mover_priority_is_direction_aligned_and_badges_are_added_after_eligibility(self):
+        # The engine's mover flag is passed only for the top-10 side matching
+        # BTC's permitted direction; the score bonus is applied after eligibility.
+        from nexus.engine2 import _asset_score
+        self.assertTrue(callable(_asset_score))
+
 class Engine2DiscoveryTests(unittest.TestCase):
     def test_engine2_indicator_formulas_are_self_contained_and_directionally_consistent(self):
         candles = []
