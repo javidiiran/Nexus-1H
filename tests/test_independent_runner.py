@@ -1588,8 +1588,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ],
             ):
                 snapshots = []
+                save_options = []
                 def capture_save(path, document, *args, **kwargs):
                     snapshots.append((path, copy.deepcopy(document)))
+                    save_options.append((path, kwargs))
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
@@ -1614,11 +1616,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
         self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
         archive_writes = [
-            call for call in save.call_args_list
-            if call.args and call.args[0] == "data/engine3_signal_archive.json"
+            kwargs for path, kwargs in save_options
+            if path == "data/engine3_signal_archive.json"
         ]
         self.assertEqual(len(archive_writes), 2)
-        self.assertTrue(all(call.kwargs.get("compress") is True for call in archive_writes))
+        self.assertTrue(all(kwargs.get("compress") is True for kwargs in archive_writes))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
