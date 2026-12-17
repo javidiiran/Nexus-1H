@@ -157,7 +157,7 @@ def main():
         if not bars:continue
         aligned=[]
         for b in bars:
-            candidates=[(abs(x["time"]-b["time"]),d) for t,d in btcdir.items() if abs(t-b["time"])<=H1]
+            candidates=[(abs(t-b["time"]),d) for t,d in btcdir.items() if abs(t-b["time"])<=H1]
             aligned.append(min(candidates)[1] if candidates else None)
         alltr.extend(run_symbol(s,bars,aligned))
     # Chronological 70/30 split by each trade's entry timestamp.
