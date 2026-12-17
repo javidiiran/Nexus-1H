@@ -367,7 +367,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         asset["discovery_1h_candles"] = []
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
-        self.assertIn("insufficient_multi_day_1h_ohlcv_or_atr",
+        self.assertIn("insufficient_1h_multi_day_data",
                       item["discovery_setup"]["zone"]["reason"])
 
     def test_wrong_pivot_sequence_does_not_veto_a_valid_price_zone(self):
@@ -583,7 +583,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
-        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "multi_factor_1h_support_resistance_zone")
+        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "1h_primary_multi_day_support_resistance_zone")
         self.assertIn("secondary ranking confluence only",
                       result["selection_policy"]["timeframe_15m_policy"])
 
