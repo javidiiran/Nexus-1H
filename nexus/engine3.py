@@ -810,48 +810,13 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
                        "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت روزانه BTC باقی است."})
 
-    # Preserve the complete pre-existing setup calculation for every listed
-    # candidate. Its setup readiness and calculated limit-entry zone are
-    # additional requirements before a final signal; they do not replace the
-    # new rolling 15M/5M trigger sequence.
-    legacy = _plan_one(
-        candidate, raw_1h, raw_5m, now_ms,
-        raw_15m=raw_15m, raw_1m=None,
-    )
-    result["legacy_setup_plan"] = {
-        key: legacy.get(key) for key in (
-            "status", "plan_status", "trigger", "entry", "entry_zone",
-            "entry_basis", "current_reference_price", "stop_loss",
-            "stop_reference", "stop_structure_timeframe", "targets",
-            "target_timeframe", "risk_reward", "reason",
-            "entry_status", "five_minute_trend_confirmed",
-            "five_minute_volume_confirmed", "entry_confluence_score",
-            "entry_confluence_checks", "volume_ratio_5m",
-        )
-    }
-    legacy_ready = (
-        legacy.get("status") == "setup_ready"
-        and legacy.get("entry_status") == "entry_zone_reached_waiting_live_confirmation"
-        and isinstance(legacy.get("entry_zone"), dict)
-    )
-    result["legacy_setup_ready"] = legacy_ready
-    result["legacy_entry_status"] = legacy.get("entry_status")
-    result["legacy_setup_reason"] = legacy.get("reason")
-    # Keep the legacy limit entry as the published planned entry point. The
-    # active structural stop/targets from this staged planner remain intact.
-    if legacy.get("entry") is not None:
-        result.update({
-            "entry": legacy.get("entry"),
-            "planned_entry": legacy.get("entry"),
-            "entry_zone": legacy.get("entry_zone"),
-            "planned_entry_zone": legacy.get("entry_zone"),
-            "entry_basis": legacy.get("entry_basis", "legacy_setup_formula"),
-            "reported_entry_source": "preserved_existing_setup_formula",
-            "legacy_entry_point": legacy.get("entry"),
-        })
+    # The rolling 15M trigger -> 5M alignment -> 1M MACD sequence is
+    # the sole technical entry confirmation. Do not run or require the legacy
+    # setup planner here: its separate volume and limit-touch gates duplicated
+    # older entry rules and could veto a valid current trigger sequence.
     result["entry_setup_confirmed"] = bool(
         trigger15.get("confirmed") and align5.get("confirmed")
-        and macd1.get("confirmed") and legacy_ready
+        and macd1.get("confirmed")
     )
     if not trigger15.get("confirmed"):
         result.update({
@@ -862,8 +827,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_5m_trigger",
-            "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تریگر ۵ دقیقه در هفت کندل بسته‌شده اخیر.",
+            "signal_gate_status": "waiting_for_5m_alignment",
+            "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار هم‌جهتی ۵ دقیقه در هفت کندل بسته‌شده اخیر.",
         })
     elif not macd1.get("confirmed"):
         result.update({
@@ -871,18 +836,12 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
             "signal_gate_status": "waiting_for_1m_trend_alignment",
             "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
         })
-    elif not legacy_ready:
-        result.update({
-            "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_structural_setup",
-            "reason": "تریگرهای جدید تأیید شده‌اند؛ اما ستاپ قبلی هنوز آماده ورود یا قیمت کندل بسته‌شده در محدوده ورود نیست: "
-                      + str(legacy.get("reason") or legacy.get("entry_status") or "ستاپ آماده نیست"),
-        })
     else:
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_final_btc_gate",
-            "reason": "تریگرهای ۱۵ و ۵ دقیقه، هم‌جهتی روند یک‌دقیقه و ستاپ قبلی تأیید شده‌اند؛ کنترل نهایی BTC و رسیدن قیمت زنده به محدوده ورود باقی است.",
+            "plan_status": "technical_conditions_confirmed_waiting_btc",
+            "reason": "تریگرهای ۱۵ و ۵ دقیقه و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت BTC باقی است.",
         })
     return result
 
