@@ -95,11 +95,14 @@ class TelegramReportTests(unittest.TestCase):
             "timeframes": {"1h": {"direction": "bearish", "trend_score": -72,
                                   "trend_lifecycle_stage_fa": "وسط روند"},
                            "4h": {"direction": "bearish", "trend_score": -60}},
+            "regime_analysis": {"timeframes": {"1h": {
+                "status": "ok", "direction": "bearish", "stage": "middle",
+            }}},
             "smc_15m_latest_box": {"status": "ok", "color_fa": "قرمز (نزولی)"}}}
         report = build_entry_report({"candidate_count": 0, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "plans": []}, market_context=context)
         self.assertIn("نزولی", report)
-        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند", report)
+        self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانه روند سالم", report)
         self.assertNotIn("SMC", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
@@ -134,7 +137,7 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند سالم", report)
+            self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانه روند سالم سالم", report)
             self.assertNotIn("روند 1H BTC", report)
             self.assertNotIn("تأیید 4H BTC", report)
             self.assertNotIn("اطمینان:", report)
@@ -344,7 +347,10 @@ class TelegramReportTests(unittest.TestCase):
         context = {
             "market": {}, "leaders": [],
             "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 1.5},
-                    "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.4}}}},
+                    "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.4}}},
+                    "regime_analysis": {"timeframes": {"1h": {
+                        "status": "ok", "direction": "bullish", "stage": "early",
+                    }}}},
             "assets": {"PF_XAUTUSD": {
                 "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -0.8},
                 "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.2}}},
@@ -358,8 +364,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("5m=صعودی", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
-        self.assertIn("روند روزانه: صعودی | مرحله: ابتدای روند", report)
-        self.assertIn("روند روزانه BTC: صعودی", report)
+        self.assertIn("روند یک‌ساعته: صعودی | مرحله: ابتدای روند", report)
+        self.assertIn("روند یک‌ساعته BTC: صعودی", report)
 
     def test_empty_selection_is_reported_without_filling_with_bad_assets(self):
         report = build_telegram_report({"universe_count": 80, "eligible_count": 0,
