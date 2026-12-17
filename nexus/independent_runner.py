@@ -1536,7 +1536,8 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     return True
 
 def _deliver_pending_signal_events(
-    events: list[dict[str, Any]], token: str, repository: str
+    events: list[dict[str, Any]], token: str, repository: str,
+    cleared_at: str | None = None,
 ) -> int:
     """Deliver signal text once, then retry its three required chart images independently."""
     delivered_count = 0
@@ -1574,10 +1575,17 @@ def _deliver_pending_signal_events(
                     flush=True,
                 )
     if changed:
+        archive_document = {
+            "schema_version": "nexus.engine3.signals.v1",
+            "events": events,
+            **({"cleared_at": cleared_at} if cleared_at else {}),
+        }
+        # The archive grows with every final signal. Keep it compressed in GitHub
+        # so the durable history remains comfortably below the Contents API limit.
         save_json(
-            ENGINE3_ARCHIVE_PATH,
-            {"schema_version": "nexus.engine3.signals.v1", "events": events},
-            token, repository, "Mark NEXUS Engine 3 signal text and chart delivery status",
+            ENGINE3_ARCHIVE_PATH, archive_document, token, repository,
+            "Mark NEXUS Engine 3 signal text and chart delivery status",
+            compress=True,
         )
     return delivered_count
 
@@ -1621,9 +1629,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
     events = list(archive.get("events") or [])
+    # Older snapshots may contain a large uncompressed archive. Migrate it once;
+    # load_json transparently decodes the compressed representation on later cycles.
+    if events and len(json.dumps(archive, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) >= 900_000:
+        save_json(
+            ENGINE3_ARCHIVE_PATH, archive, token, repository,
+            "Compact the permanent NEXUS Engine 3 signal archive",
+            compress=True,
+        )
     # Delivery retries must run even when Engine 2 currently has no candidates,
     # its handoff is stale, or the BTC scan gate is closed.
-    _deliver_pending_signal_events(events, token, repository)
+    _deliver_pending_signal_events(events, token, repository, archive_cleared_at)
     btc_gate = document.get("btc_gate") or {}
     if not engine2_handoff_is_fresh(document):
         paused_status = {
@@ -2048,9 +2064,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         }
         # Persist the signal before attempting Telegram delivery, then deliver
         # immediately in this same cycle rather than waiting for the next poll.
-        save_json(ENGINE3_ARCHIVE_PATH, archive, token, repository,
-                  "Archive automatic NEXUS Engine 3 final signals")
-        _deliver_pending_signal_events(events, token, repository)
+        save_json(
+            ENGINE3_ARCHIVE_PATH, archive, token, repository,
+            "Archive automatic NEXUS Engine 3 final signals",
+            compress=True,
+        )
+        _deliver_pending_signal_events(events, token, repository, archive_cleared_at)
 
     # Resolve any candidate whose signal was already archived before this cycle.
     for candidate in candidates:
