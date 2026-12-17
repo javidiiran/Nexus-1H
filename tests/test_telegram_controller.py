@@ -61,6 +61,22 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertTrue(stored["cleared_at"])
         self.assertEqual(stored["schema_version"], "nexus.engine3.signals.v1")
 
+    @patch("telegram_controller.requests.put")
+    @patch("telegram_controller.requests.get")
+    def test_clear_final_signal_archive_counts_events_in_compressed_history(self, get, put):
+        packed = gzip.compress(json.dumps({"events": [{"signal_id": "one"}, {"signal_id": "two"}]}).encode())
+        wrapper = {"_nexus_storage_encoding": "gzip+base64", "data": base64.b64encode(packed).decode()}
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = {
+            "sha": "compressed-blob",
+            "content": base64.b64encode(json.dumps(wrapper).encode()).decode(),
+        }
+        put.return_value.status_code = 200
+        put.return_value.json.return_value = {"content": {"sha": "empty-blob"}}
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \\
+             patch("telegram_controller.REPO", "owner/repo"):
+            self.assertEqual(clear_final_signal_archive(), 2)
+
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
     def test_full_scan_callback_dispatches_scan_and_confirms_start(self, dispatch, tg):
