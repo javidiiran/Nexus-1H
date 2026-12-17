@@ -469,6 +469,8 @@ def _btc_three_state(context: dict[str, Any]) -> str:
     direction = str(hourly.get("direction") or "unknown").lower()
     if direction in ("bullish", "bearish"):
         return direction
+    if direction in ("neutral", "range", "sideways"):
+        return "neutral" if direction == "neutral" else "range"
     stage = str(hourly.get("stage") or "").lower()
     if stage == "range":
         return "range"
