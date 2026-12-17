@@ -348,7 +348,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         raw_result = {
             "btc_gate": {"active": False, "direction": "bullish", "stage": "late_or_extended",
-                         "rejection_reasons": ["btc_daily_trend_is_late"]},
+                         "rejection_reasons": ["btc_1h_trend_is_late"]},
             "selected_top_20": [], "all_asset_evaluations": [],
             "eligible_count": 0, "universe_count": 1,
         }
@@ -633,10 +633,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         context = {
             "generated_at": now.isoformat(),
             "btc": {"daily_trend": {
-                "status": "ok", "direction": "bearish", "trend_stage": "persistent",
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
-            }},
+            }, "regime_analysis": {"status": "ok", "timeframes": {"1h": {
+                "status": "ok", "direction": "bearish", "stage": "middle",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 60 * 60 * 1000,
+            }}}},
             "assets": {"PF_OLDUSD": {"last_price": 100.0, "timeframes": {
                 "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
             }}},
@@ -831,7 +834,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     })
     @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
     @patch("nexus.independent_runner.MarketIntelligenceEngine")
-    def test_engine1_notifies_actual_daily_direction_change_without_touching_filters(
+    def test_engine1_notifies_actual_hourly_direction_change_without_touching_filters(
         self, engine_class, direction, summary, load, save, send, dispatch
     ):
         engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
@@ -1675,7 +1678,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
         with patch("nexus.independent_runner._btc_final_signal_gate", return_value={
-            "allowed": False, "reason": "btc_direction_changed_or_unconfirmed",
+            "allowed": False, "reason": "btc_1h_direction_changed_or_unconfirmed",
         }):
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1693,7 +1696,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         self.assertIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_hourly_direction")
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_1h_direction")
 
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
