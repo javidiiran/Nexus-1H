@@ -92,7 +92,7 @@ def format_market_asset_summary(
     symbol: str, snapshot: dict[str, Any] | None,
     six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """BTC/XAUT row with the common asset format plus their daily trend phase."""
+    """BTC row uses the 1H regime; XAUT keeps its daily trend phase."""
     snapshot = snapshot or {}
     daily = snapshot.get("daily_trend") or {}
     frames = snapshot.get("timeframes") or {}
@@ -165,7 +165,6 @@ def build_market_context_header(
 def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     market = context.get("market") or {}
     btc = context.get("btc") or {}
-    btc_daily = btc.get("daily_trend") or {}
     lines = [
         "🌐 NEXUS FUTURES | موتور اول: گزارش هوشمندی بازار",
         "✅ اسکن موتور اول کامل شد.",
