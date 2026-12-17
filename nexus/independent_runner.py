@@ -819,7 +819,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     ]
     if not gate.get("active"):
         lines.append("پذیرش نامزد جدید متوقف است؛ جهت یا مرحلهٔ روند یک‌ساعته BTC فعلاً مجوز انتخاب تازه نمی‌دهد.")
-        lines.append("نامزدهای قبلی فقط تا وقتی جهت یک‌ساعته BTC تغییر نکرده و قیمت داخل باکس ثابت سویینگ ۱۵/۳۰ دقیقه است حفظ می‌شوند؛ مجوز سیگنال نهایی جداگانه کنترل می‌شود.")
+        lines.append("نامزدهای قبلی فقط تا وقتی جهت یک‌ساعته BTC ثابت است و قیمت داخل همان باکس اصلی حمایت/مقاومت یک‌ساعته باقی مانده حفظ می‌شوند؛ فیلترهای انتخاب مجدد روی آن‌ها اعمال نمی‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     from main import format_asset_summary
@@ -1479,9 +1479,7 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         or candidate.get("symbol") or asset.get("symbol") or ""
     ).strip().upper()
     if not signal_symbol:
-        send_telegram(
-            "⚠️ نماد ارز سیگنال در آرشیو مشخص نیست؛ تصویر ارز سیگنال ارسال نشد و وضعیت ارسال باز می‌ماند."
-        )
+        print("signal delivery: signal symbol is missing; chart delivery remains pending.", flush=True)
         return False
     symbols = list(dict.fromkeys(
         [item for item in (BTC_SYMBOL, "PF_XAUTUSD") if item != signal_symbol] + [signal_symbol]
@@ -1527,12 +1525,10 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         if not signal_photo_delivered and signal_symbol not in all_failures:
             all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
         failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
-        send_telegram(
-            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + failed_text
-        )
+        print("signal chart delivery remains pending: " + failed_text, flush=True)
         return False
     if not available and remaining:
-        send_telegram("⚠️ تصاویر نموداری سیگنال در این چرخه قابل ساخت نبودند؛ ارسال دوباره تلاش می‌شود.")
+        print("signal chart delivery remains pending; chart generation will be retried.", flush=True)
         return False
     return True
 
