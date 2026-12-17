@@ -2025,7 +2025,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
-            "waiting_for_btc_daily_direction", "waiting_for_two_post_trigger_confirmations",
+            "waiting_for_btc_1h_direction", "waiting_for_two_post_trigger_confirmations",
             "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
