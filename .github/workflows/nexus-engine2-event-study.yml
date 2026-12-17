@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexus-engine2-event-study
+  group: nexus-engine2-causal-swing-replay
   cancel-in-progress: false
 
 jobs:
