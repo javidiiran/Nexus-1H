@@ -944,38 +944,24 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     # A clustered 1h zone is the sole price-location gate. 1h price/MACD/RSI/DI
     # continuation readings are ranking evidence only: waiting for them here
     # duplicated Engine 3's entry trigger and rejected valid levels.
-    reversal = (
-        _hourly_reversal(asset, direction, zone)
-        if zone.get("qualified") else
-        {"qualified": False, "reason": "hourly_support_resistance_zone_not_qualified"}
-    )
-    correction_swing = reversal.get("correction_swing") or {}
-    # A qualified multi-day zone is sufficient for discovery; the 1h
-    # continuation readings below are advisory only.
+    # Engine 2 discovers location only. No local reversal/pivot-sequence trigger
+    # is allowed to reject an already-qualified 1h zone; Engine 3 owns entry timing.
+    reversal = {"qualified": False, "continuation_confirmed": False, "confirmation_count": 0,
+                "reason": "entry_confirmation_reserved_for_engine3"}
+    correction_swing = {}
     zone_ok = zone.get("qualified") is True
-    # Pivot sequence is evidence inside the selected zone, never a separate
-    # hard gate: an unrelated latest pivot cannot invalidate a genuine zone.
-    continuation_confirmed = reversal.get("continuation_confirmed") is True
     trigger = {
-        "qualified": bool(zone_ok),
-        "timeframe": "1h" if zone_ok else None,
-        "continuation_confirmed": bool(continuation_confirmed),
-        "pivot_type": zone.get("pivot_type"),
-        "pivot_price": zone.get("pivot_price"),
-        "pivot_shape": zone.get("pivot_shape"),
-        "correction_swing": correction_swing,
-        "reversal_confirmation": reversal,
-        "age_minutes": zone.get("age_minutes"),
-        "distance_atr": zone.get("distance_atr"),
+        "qualified": bool(zone_ok), "timeframe": "1h" if zone_ok else None,
+        "continuation_confirmed": False, "pivot_type": zone.get("pivot_type"),
+        "pivot_price": zone.get("pivot_price"), "pivot_shape": zone.get("pivot_shape"),
+        "correction_swing": correction_swing, "reversal_confirmation": reversal,
+        "age_minutes": zone.get("age_minutes"), "distance_atr": zone.get("distance_atr"),
         "touch_count": zone.get("touch_count"),
         "average_rejection_atr": zone.get("average_rejection_atr"),
         "market_indicators": zone.get("market_indicators"),
         "micro_timeframe_confirmation": bool(micro_zone.get("qualified")),
         "micro_timeframe": micro_zone.get("timeframe"),
-        "reason": (
-            zone.get("reason") if not zone.get("qualified")
-            else None
-        ),
+        "reason": zone.get("reason") if not zone_ok else None,
     }
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
