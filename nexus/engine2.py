@@ -220,211 +220,244 @@ def _aggregate_1h_to_6h(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Primary 1h multi-day support/resistance discovery and zone-quality scoring."""
+    """Multi-factor 1h support/resistance discovery using independent evidence groups.
+
+    Structural pivots create candidate zones. Supply/demand displacement, an
+    approximate OHLCV volume profile, anchored VWAP and Fibonacci retracement
+    add confluence. Oscillators and channel position are diagnostics only;
+    they do not cast duplicate votes or become entry triggers.
+    """
     if direction not in ("bullish", "bearish"):
-        return {"qualified": False, "reason": "no_btc_1h_direction_permission"}
+        return {"qualified": False, "reason": "no_directional_hourly_trend"}
     candles = _hourly_candles(asset)
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     atr = _e2_atr(candles, 14) if candles else None
     if len(candles) < 72 or price is None or price <= 0 or atr is None or atr <= 0:
-        return {"qualified": False, "reason": "insufficient_1h_multi_day_data"}
+        return {"qualified": False, "reason": "insufficient_multi_day_1h_ohlcv_or_atr"}
 
-    offset = max(0, len(candles) - 168)
-    bars = candles[offset:]
-    highs = [x["high"] for x in bars]
-    lows = [x["low"] for x in bars]
-    volumes = [_number(x.get("volume")) or 0.0 for x in bars]
+    window_start = max(0, len(candles) - 168)
+    window = candles[window_start:]
+    highs = [row["high"] for row in window]
+    lows = [row["low"] for row in window]
+    closes = [row["close"] for row in window]
+    volumes = [_number(row.get("volume")) or 0.0 for row in window]
     side = "low" if direction == "bullish" else "high"
 
-    # Multi-radius confirmed pivots. A single local extreme is deduplicated.
-    raw_pivots = []
+    # Confirmed pivots at several radii; duplicate radii around one extreme
+    # are merged, so one swing cannot masquerade as several independent tests.
+    raw_pivots: list[dict[str, Any]] = []
     for radius in (2, 3, 4):
-        for i in range(radius, len(bars) - radius):
-            bar = bars[i]
-            left = bars[i-radius:i]
-            right = bars[i+1:i+radius+1]
-            if side == "low":
-                valid = bar["low"] <= min(x["low"] for x in left + right)
-                level = bar["low"]
-            else:
-                valid = bar["high"] >= max(x["high"] for x in left + right)
-                level = bar["high"]
-            if not valid:
-                continue
-            future = bars[i+1:min(len(bars), i+9)]
-            if len(future) < 3:
-                continue
-            local_atr = _e2_atr(candles[:offset+i+1], 14) or atr
-            if side == "low":
-                reaction = (max(x["high"] for x in future) - level) / local_atr
-            else:
-                reaction = (level - min(x["low"] for x in future)) / local_atr
-            raw_pivots.append({"index": i, "price": level, "reaction": max(0.0, reaction)})
+        for index in range(radius, len(window) - radius):
+            bar = window[index]
+            left, right = window[index-radius:index], window[index+1:index+radius+1]
+            for pivot_type in ("low", "high"):
+                is_pivot = (
+                    bar["low"] <= min(row["low"] for row in left + right)
+                    and bar["low"] < min(row["low"] for row in left)
+                    if pivot_type == "low" else
+                    bar["high"] >= max(row["high"] for row in left + right)
+                    and bar["high"] > max(row["high"] for row in left)
+                )
+                if not is_pivot:
+                    continue
+                future = window[index+1:min(len(window), index+9)]
+                if len(future) < 3:
+                    continue
+                pivot_atr = _e2_atr(candles[:window_start+index+1], 14) or atr
+                reaction = (
+                    (max(row["high"] for row in future) - bar["low"]) / pivot_atr
+                    if pivot_type == "low" else
+                    (bar["high"] - min(row["low"] for row in future)) / pivot_atr
+                )
+                raw_pivots.append({
+                    "type": pivot_type, "index": index,
+                    "price": bar["low"] if pivot_type == "low" else bar["high"],
+                    "reaction_atr": max(0.0, reaction), "radius": radius,
+                })
 
-    pivots = []
-    for pivot in sorted(raw_pivots, key=lambda x: x["index"]):
-        duplicate = next((x for x in reversed(pivots)
-                          if abs(x["index"]-pivot["index"]) <= 2
-                          and abs(x["price"]-pivot["price"]) <= 0.25*atr), None)
-        if duplicate is None:
-            pivots.append(pivot)
+    pivots: list[dict[str, Any]] = []
+    for pivot in sorted(raw_pivots, key=lambda row: row["index"]):
+        duplicate = next((row for row in reversed(pivots)
+                          if row["type"] == pivot["type"]
+                          and abs(row["index"] - pivot["index"]) <= 2
+                          and abs(row["price"] - pivot["price"]) <= 0.25 * atr), None)
+        if duplicate:
+            duplicate["reaction_atr"] = max(duplicate["reaction_atr"], pivot["reaction_atr"])
+            duplicate["radius"] = max(duplicate["radius"], pivot["radius"])
         else:
-            duplicate["reaction"] = max(duplicate["reaction"], pivot["reaction"])
+            pivots.append(pivot)
 
-    clusters = []
-    for pivot in pivots:
-        group = next((x for x in clusters if abs(x["level"]-pivot["price"]) <= 0.55*atr), None)
-        if group is None:
-            group = {"pivots": [], "level": pivot["price"]}
-            clusters.append(group)
-        if group["pivots"] and pivot["index"]-group["pivots"][-1]["index"] < 5:
+    # Candidate structural zones are clusters of independently separated pivots.
+    clusters: list[dict[str, Any]] = []
+    for pivot in (row for row in pivots if row["type"] == side):
+        cluster = next((item for item in clusters
+                        if abs(item["level"] - pivot["price"]) <= 0.55 * atr), None)
+        if cluster is None:
+            cluster = {"level": pivot["price"], "pivots": [], "reaction_sum": 0.0}
+            clusters.append(cluster)
+        if cluster["pivots"] and pivot["index"] - cluster["pivots"][-1]["index"] < 5:
             continue
-        group["pivots"].append(pivot)
-        group["level"] = sum(x["price"] for x in group["pivots"]) / len(group["pivots"])
+        cluster["pivots"].append(pivot)
+        cluster["level"] = sum(row["price"] for row in cluster["pivots"]) / len(cluster["pivots"])
+        cluster["reaction_sum"] += pivot["reaction_atr"]
 
-    # OHLCV volume-at-price approximation: no claim of trade-level footprint precision.
-    profile_low = min(lows)
-    profile_high = max(highs)
-    poc = None
-    hvn = []
-    if profile_high > profile_low:
-        bin_count = 32
-        bin_size = (profile_high-profile_low)/bin_count
-        bins = [0.0] * bin_count
-        for bar, volume in zip(bars, volumes):
-            lo = max(0, min(bin_count-1, int((bar["low"]-profile_low)/bin_size)))
-            hi = max(0, min(bin_count-1, int((bar["high"]-profile_low)/bin_size)))
-            share = volume / max(1, hi-lo+1)
-            for j in range(lo, hi+1):
-                bins[j] += share
-        if max(bins) > 0:
-            poc_i = bins.index(max(bins))
-            poc = profile_low + (poc_i+0.5)*bin_size
-            hvn = [profile_low+(j+0.5)*bin_size for j,v in enumerate(bins) if v >= 0.72*max(bins)]
-
-    candidates = []
-    for group in clusters:
-        points = group["pivots"]
-        count = len(points)
-        level = group["level"]
-        last_i = points[-1]["index"]
-        age = len(bars)-1-last_i
+    candidates: list[dict[str, Any]] = []
+    for cluster in clusters:
+        count = len(cluster["pivots"])
+        avg_reaction = cluster["reaction_sum"] / max(1, count)
+        last_index = cluster["pivots"][-1]["index"]
+        age = len(window) - 1 - last_index
         if age < 1 or age > 144:
             continue
-        avg_reaction = sum(x["reaction"] for x in points)/count
-        half_width = max(0.18*atr, min(0.38*atr, 0.12*level))
-        zone_low = level-half_width
-        zone_high = level+half_width
-
+        level = cluster["level"]
+        # The zone is a volatility-scaled price area, not a single exact tick.
+        half_width = max(0.18 * atr, min(0.38 * atr, 0.12 * level))
+        zone_low, zone_high = level - half_width, level + half_width
         if direction == "bullish":
-            invalidated = any(x["close"] < zone_low-0.25*atr for x in bars[last_i+1:])
-            wrong_side = price < zone_low-0.25*atr
-            distance = max(0.0, (price-zone_high)/atr)
+            invalidated = any(row["close"] < zone_low - 0.25 * atr
+                              for row in window[last_index+1:])
+            distance_atr = max(0.0, (price - zone_high) / atr)
             location = "1h_multi_factor_support"
         else:
-            invalidated = any(x["close"] > zone_high+0.25*atr for x in bars[last_i+1:])
-            wrong_side = price > zone_high+0.25*atr
-            distance = max(0.0, (zone_low-price)/atr)
+            invalidated = any(row["close"] > zone_high + 0.25 * atr
+                              for row in window[last_index+1:])
+            distance_atr = max(0.0, (zone_low - price) / atr)
             location = "1h_multi_factor_resistance"
-        if invalidated or wrong_side or distance > 0.85:
+        # Admit a real test or an approach close enough to be actionable;
+        # do not require a same-bar reversal or a lower-timeframe trigger.
+        wrong_side_of_zone = (
+            price < zone_low - 0.25*atr if direction == "bullish"
+            else price > zone_high + 0.25*atr
+        )
+        if invalidated or wrong_side_of_zone or distance_atr > 0.85:
             continue
 
-        # Group 1: repeated structure and measured post-pivot reaction (25 pts).
-        structure_score = min(25.0, 10.0 + 5.0*min(2, count-1) + 2.5*min(2.0, avg_reaction))
-
-        # Group 2: opposite candle followed by directional displacement (15 pts).
-        displacement = 0.0
-        block_low = None
-        block_high = None
-        for i in range(max(2, last_i-18), min(len(bars)-3, last_i+2)):
-            base = bars[i]
-            following = bars[i+1:i+4]
-            base_atr = _e2_atr(candles[:offset+i+1], 14) or atr
+        # Structural score: independent touches and actual post-pivot reaction.
+        structure_score = min(20.0, 9.0 + 5.0 * min(2, count-1)
+                              + 2.5 * min(2.0, avg_reaction))
+        # Supply/demand displacement: last opposite candle before a 3-bar impulse.
+        displacement_best = 0.0
+        block_low = block_high = None
+        global_offset = window_start
+        for local_index in range(max(2, last_index-18), min(len(window)-3, last_index+2)):
+            base = window[local_index]
+            reaction_rows = window[local_index+1:local_index+4]
+            base_atr = _e2_atr(candles[:global_offset+local_index+1], 14) or atr
             if direction == "bullish":
                 if base["close"] >= base["open"]:
                     continue
-                move = (max(x["close"] for x in following)-base["high"])/base_atr
-                block_bottom = base["low"]
-                block_top = max(base["open"], base["close"])
+                displacement = (max(row["close"] for row in reaction_rows) - base["high"]) / base_atr
+                zlo, zhi = base["low"], max(base["open"], base["close"])
             else:
                 if base["close"] <= base["open"]:
                     continue
-                move = (base["low"]-min(x["close"] for x in following))/base_atr
-                block_bottom = min(base["open"], base["close"])
-                block_top = base["high"]
-            overlaps = block_bottom <= zone_high+0.35*atr and block_top >= zone_low-0.35*atr
-            if overlaps and move > displacement:
-                displacement = move
-                block_low = block_bottom
-                block_high = block_top
-        supply_score = 15.0*_clamp(displacement/1.25)
+                displacement = (base["low"] - min(row["close"] for row in reaction_rows)) / base_atr
+                zlo, zhi = min(base["open"], base["close"]), base["high"]
+            overlaps = zlo <= zone_high + 0.35*atr and zhi >= zone_low - 0.35*atr
+            if overlaps and displacement > displacement_best:
+                displacement_best, block_low, block_high = displacement, zlo, zhi
+        supply_demand_score = min(20.0, 20.0 * _clamp(displacement_best / 1.25))
 
-        # Group 3: volume-profile POC/HVN proximity (15 pts).
-        profile_distance = min(
-            (abs(level-x)/atr for x in ([poc] if poc is not None else [])+hvn),
-            default=None,
+        # Approximate volume profile: distribute each candle's volume over the
+        # price bins it spans. OHLCV cannot reproduce trade-level volume-at-price.
+        profile_low, profile_high = min(lows), max(highs)
+        poc = None
+        hvn_prices: list[float] = []
+        if profile_high > profile_low:
+            bin_count = 32
+            bin_size = (profile_high - profile_low) / bin_count
+            bins = [0.0] * bin_count
+            for row, vol in zip(window, volumes):
+                lo_i = max(0, min(bin_count-1, int((row["low"]-profile_low)/bin_size)))
+                hi_i = max(0, min(bin_count-1, int((row["high"]-profile_low)/bin_size)))
+                span = max(1, hi_i-lo_i+1)
+                for bin_index in range(lo_i, hi_i+1):
+                    bins[bin_index] += vol / span
+            if max(bins) > 0:
+                poc_i = bins.index(max(bins))
+                poc = profile_low + (poc_i+0.5)*bin_size
+                threshold = max(bins) * 0.72
+                hvn_prices = [profile_low+(i+0.5)*bin_size for i,value in enumerate(bins) if value >= threshold]
+        profile_distance = min((abs(level-value)/atr for value in ([poc] if poc is not None else [])+hvn_prices), default=None)
+        volume_score = 15.0 * _clamp(1.0 - profile_distance/1.0) if profile_distance is not None else 0.0
+
+        # Anchored VWAP from the latest pivot and a single Fibonacci retracement
+        # cluster from the latest completed directional swing leg.
+        anchor_global = global_offset + last_index
+        anchored_rows = candles[anchor_global:]
+        anchor_volume = sum(_number(row.get("volume")) or 0.0 for row in anchored_rows)
+        anchored_vwap = (
+            sum(((row["high"]+row["low"]+row["close"])/3.0)*(_number(row.get("volume")) or 0.0)
+                for row in anchored_rows)/anchor_volume if anchor_volume > 0 else None
         )
-        profile_score = 15.0*_clamp(1.0-profile_distance) if profile_distance is not None else 0.0
-
-        # Group 4: anchored VWAP and one directional 61.8% retracement (15 pts total).
-        anchor_bars = candles[offset+last_i:]
-        anchor_volume = sum(_number(x.get("volume")) or 0.0 for x in anchor_bars)
-        anchored_vwap = None
-        if anchor_volume > 0:
-            anchored_vwap = sum(
-                ((x["high"]+x["low"]+x["close"])/3.0)*(_number(x.get("volume")) or 0.0)
-                for x in anchor_bars
-            ) / anchor_volume
         vwap_distance = abs(level-anchored_vwap)/atr if anchored_vwap is not None else None
-        vwap_score = 7.5*_clamp(1.0-vwap_distance/0.75) if vwap_distance is not None else 0.0
+        vwap_score = 7.5 * _clamp(1.0-(vwap_distance or 99.0)/0.75) if vwap_distance is not None else 0.0
 
-        segment = bars[max(0,last_i-72):last_i+1]
         fib_level = None
-        if segment:
-            if direction == "bullish":
-                swing_high = max(x["high"] for x in segment)
-                fib_level = swing_high-0.618*(swing_high-level)
-            else:
-                swing_low = min(x["low"] for x in segment)
-                fib_level = swing_low+0.618*(level-swing_low)
+        if side == "low":
+            prior_highs = [p for p in pivots if p["type"] == "high" and p["index"] < last_index]
+            if prior_highs:
+                swing_high = max(prior_highs[-3:], key=lambda row: row["price"])
+                swing_low = cluster["pivots"][-1]["price"]
+                fib_level = swing_high["price"] - 0.618*(swing_high["price"]-swing_low)
+        else:
+            prior_lows = [p for p in pivots if p["type"] == "low" and p["index"] < last_index]
+            if prior_lows:
+                swing_low = min(prior_lows[-3:], key=lambda row: row["price"])
+                swing_high = cluster["pivots"][-1]["price"]
+                fib_level = swing_low["price"] + 0.618*(swing_high["price"]-swing_low["price"])
         fib_distance = abs(level-fib_level)/atr if fib_level is not None else None
-        fib_score = 7.5*_clamp(1.0-fib_distance/0.75) if fib_distance is not None else 0.0
+        fib_score = 7.5 * _clamp(1.0-(fib_distance or 99.0)/0.75) if fib_distance is not None else 0.0
+        confluence_score = volume_score + vwap_score + fib_score
 
-        # Group 5: reaction quality and relative volume (10 pts).
+        # Reaction/volume behaviour is one validation group; RSI/MACD/DI do not
+        # duplicate the structural evidence and are not hard admission gates.
+        rejection_score = 5.0 * _clamp(avg_reaction/1.5)
         recent_volume = sum(volumes[-3:])/max(1,len(volumes[-3:]))
         baseline_volume = sum(volumes[-23:-3])/max(1,len(volumes[-23:-3]))
         relative_volume = recent_volume/baseline_volume if baseline_volume > 0 else None
-        reaction_score = 5.0*_clamp(avg_reaction/1.5)
-        activity_score = 5.0*_clamp((relative_volume or 0.0)/1.8)
-        zone_score = min(100.0, structure_score+supply_score+profile_score+vwap_score+fib_score+reaction_score+activity_score)
-        if zone_score < 28.0:
+        activity_score = 5.0 * _clamp((relative_volume or 0.0)/1.8)
+        reaction_score = rejection_score + activity_score
+
+        total_zone_score = structure_score + supply_demand_score + confluence_score + reaction_score
+        # Score is normalized to 100. A zone needs structural evidence and at
+        # least moderate independent confluence; trend/momentum cannot create it.
+        total_zone_score = min(100.0, total_zone_score)
+        if total_zone_score < 28.0:
             continue
 
-        recency = 1.0-min(1.0,age/144.0)
-        shape = "higher_low" if direction == "bullish" else "lower_high"
-        if len(points) >= 2:
-            previous, latest = points[-2], points[-1]
-            if direction == "bullish":
-                shape = "higher_low" if latest["price"] > previous["price"] else "lower_low"
-            else:
-                shape = "lower_high" if latest["price"] < previous["price"] else "higher_high"
-        equal_pool = count >= 2 and max(x["price"] for x in points)-min(x["price"] for x in points) <= 0.55*atr
-
+        # Detect equal lows/highs as a liquidity pool, but count it only as a
+        # label/diagnostic within the structural group (not an extra score).
+        equal_pool = count >= 2 and max(row["price"] for row in cluster["pivots"]) - min(
+            row["price"] for row in cluster["pivots"]) <= 0.55*atr
+        same_side = sorted((row for row in pivots if row["type"] == side), key=lambda row: row["index"])
+        shape = "first_or_unconfirmed_sequence"
+        if len(same_side) >= 2:
+            previous, latest = same_side[-2], same_side[-1]
+            shape = (
+                "higher_low" if direction == "bullish" and latest["price"] > previous["price"] else
+                "lower_low" if direction == "bullish" else
+                "lower_high" if latest["price"] < previous["price"] else "higher_high"
+            )
+        recency = 1.0 - min(1.0, age/144.0)
         candidates.append({
             "qualified": True, "timeframe": "1h", "location": location,
             "zone_low": zone_low, "zone_high": zone_high, "level": level,
             "pivot_price": level, "pivot_type": side, "pivot_shape": shape,
-            "age_bars": age, "age_minutes": age*60, "distance_atr": distance,
+            "age_bars": age, "age_minutes": age*60, "distance_atr": distance_atr,
             "atr": atr, "price": price, "touch_count": count,
-            "average_rejection_atr": avg_reaction, "zone_strength": round(zone_score,3),
-            "zone_score": round(zone_score,3),
-            "selection_score": round(zone_score+4.0*recency-5.0*distance,3),
-            "last_pivot_index": offset+last_i, "pivot_sequence_in_selected_zone": True,
+            "average_rejection_atr": avg_reaction, "zone_strength": round(total_zone_score,3),
+            "zone_score": round(total_zone_score,3),
+            "selection_score": round(total_zone_score + 4.0*recency - 5.0*distance_atr,3),
+            "last_pivot_index": anchor_global, "pivot_sequence_in_selected_zone": True,
+            "pivot_sequence_latest_price": cluster["pivots"][-1]["price"],
             "equal_high_low_liquidity_pool": bool(equal_pool),
-            "supply_demand_zone": {"low": block_low, "high": block_high, "displacement_atr": round(displacement,3)},
+            "supply_demand_zone": {"low": block_low, "high": block_high,
+                                   "displacement_atr": round(displacement_best,3)},
             "reason": None,
             "market_indicators": {
-                "approx_volume_profile_poc": poc, "approx_volume_profile_hvn_count": len(hvn),
+                "approx_volume_profile_poc": poc,
+                "approx_volume_profile_hvn_count": len(hvn_prices),
                 "zone_to_profile_distance_atr": round(profile_distance,4) if profile_distance is not None else None,
                 "anchored_vwap": anchored_vwap,
                 "zone_to_anchored_vwap_atr": round(vwap_distance,4) if vwap_distance is not None else None,
@@ -433,19 +466,29 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "relative_volume_3_vs_previous_20": round(relative_volume,4) if relative_volume is not None else None,
                 "average_rejection_atr": round(avg_reaction,4),
                 "equal_high_low_liquidity_pool": bool(equal_pool),
-                "pivot_sequence": shape, "pivot_count_7d": len(pivots), "lookback_hours": len(bars),
+                "donchian_24_position": round(
+                    (price-min(lows[-24:]))/max(1e-12,max(highs[-24:])-min(lows[-24:])),4),
+                "bollinger_20_2_position": round(
+                    (price-(sum(closes[-20:])/20-2*(sum((v-sum(closes[-20:])/20)**2 for v in closes[-20:])/20)**0.5)) /
+                    max(1e-12,4*(sum((v-sum(closes[-20:])/20)**2 for v in closes[-20:])/20)**0.5),4),
+                "rsi_pivot_divergence": False,
+                "pivot_sequence": shape,
+                "pivot_count_7d": len(pivots),
+                "lookback_hours": len(window),
                 "zone_score_groups": {
-                    "structure": round(structure_score,3), "supply_demand": round(supply_score,3),
-                    "volume_profile": round(profile_score,3), "anchored_vwap": round(vwap_score,3),
-                    "fibonacci": round(fib_score,3), "reaction": round(reaction_score,3),
-                    "relative_volume": round(activity_score,3),
+                    "structure": round(structure_score,3),
+                    "supply_demand": round(supply_demand_score,3),
+                    "volume_profile": round(volume_score,3),
+                    "anchored_vwap": round(vwap_score,3),
+                    "fibonacci": round(fib_score,3),
+                    "reaction_and_volume": round(reaction_score,3),
                 },
             },
         })
 
     if not candidates:
-        return {"qualified": False, "reason": "no_quality_1h_directional_zone_within_0.85_atr"}
-    return max(candidates, key=lambda x: x["selection_score"])
+        return {"qualified": False, "reason": "no_quality_directional_1h_zone_near_price"}
+    return max(candidates, key=lambda row: row["selection_score"])
 
 def _intraday_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     """Select a confirmed 15m/30m support or resistance swing for discovery."""
@@ -950,12 +993,34 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     market = zone.get("market_indicators") or {}
     shape = zone.get("pivot_shape") if zone_ok else None
     trigger_data = market
-    # Zone structure/rejection/volume are scored once inside zone_score.
-    # Only a separate 15m/30m observation can add a small tie-breaker.
-    swing_points = 1.5 if micro_zone.get("qualified") else 0.0
+    swing_points = 0.0
+    if shape in ("higher_low", "lower_high"):
+        swing_points += 2.0
+    if _number(zone.get("touch_count")) is not None:
+        swing_points += min(2.0, float(zone.get("touch_count")) * 0.5)
+    if micro_zone.get("qualified"):
+        swing_points += 1.0
+    if market.get("rsi_pivot_divergence") is True:
+        swing_points += 1.0
+    swing_points = min(6.0, swing_points)
+
+    # In the 20-symbol hourly sample, RSI pivot divergence added modest value;
+    # Donchian/Bollinger extremes were weaker than the confirmed-zone gate.
+    # Keep them as diagnostics rather than letting them inflate candidate ranks.
     structure_points = 0.0
     relative_volume = _number(market.get("relative_volume_3_vs_previous_20"))
-    zone_poc_distance = _number(market.get("zone_to_profile_distance_atr"))
+    if relative_volume is not None and relative_volume >= 1.30:
+        structure_points += 0.5
+    if market.get("rsi_pivot_divergence") is True:
+        structure_points += 1.5
+    if _number(zone.get("average_rejection_atr")) is not None:
+        structure_points += min(2.0, max(0.0, float(zone["average_rejection_atr"])) * 0.8)
+    if zone.get("touch_count", 0) >= 2:
+        structure_points += 1.0
+    zone_poc_distance = _number(market.get("zone_vs_volume_poc_atr"))
+    if zone_poc_distance is not None and abs(zone_poc_distance) <= 0.50:
+        structure_points += 0.5
+    structure_points = min(8.0, structure_points)
 
     liquidity_points = (
         2.0 * log1p(max(0.0, quote_volume)) / log1p(max_quote_volume)
@@ -1374,8 +1439,8 @@ class TrendIntelligenceEngine:
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
-                "discovery_timeframe": "1h_primary_multi_day_support_resistance_zone",
-                "confirmation_timeframe": "1h_zone_quality_and_location",
+                "discovery_timeframe": "multi_factor_1h_support_resistance_zone",
+                "confirmation_timeframe": "1h_swing_zone",
                 "asset_4h_role": "soft_ranking_confluence_only",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
@@ -1428,7 +1493,7 @@ class TrendIntelligenceEngine:
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_continuation_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission and the primary 1h multi-factor support/resistance zone gate. Daily return top-10 and daily ADX+ER rank only already eligible assets; no lower-timeframe or entry trigger is required.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC 1h permission, an active multi-day 1h support/resistance cluster. No local 1h reversal trigger is required; ADX/ER and smoothness only rank eligible assets.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
