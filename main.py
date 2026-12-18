@@ -486,27 +486,6 @@ def build_entry_report(
             lines.append(
                 f"زمان باقی‌مانده پنجره ۵ ساعته: {int(checks['candidate_seconds_remaining'])} ثانیه"
             )
-        if checks.get("trigger_basket_seconds_remaining") is not None:
-            lines.append(
-                f"زمان باقی‌مانده سبد مستقل یک‌ساعته پس از تریگر: {int(checks['trigger_basket_seconds_remaining'])} ثانیه"
-            )
-        basket_status = plan.get("triggered_basket_status")
-        if basket_status:
-            basket_labels = {
-                "awaiting_5m_and_1m_alignment": "تریگر ۱۵M وارد سبد یک‌ساعته شده؛ در انتظار تکمیل تأییدها",
-                "expired": "مهلت سبد یک‌ساعته پایان یافت",
-                "invalidated": "سبد تریگر به‌علت برگشت مومنتوم/تغییر جهت باطل شد",
-            }
-            lines.append(f"سبد تأیید پس از تریگر ۱۵M: {basket_labels.get(basket_status, basket_status)}")
-            confirmations = plan.get("triggered_basket_confirmations") or {}
-            if confirmations:
-                lines.append(
-                    f"وضعیت سبد: ۵M {'✓' if confirmations.get('5m_aligned') else '…'}"
-                    f" | تأیید یک‌دقیقه {'✓' if confirmations.get('1m_macd_aligned') else '…'}"
-                    f" | زمان باقی‌مانده: {int(confirmations.get('remaining_seconds') or 0)} ثانیه"
-                )
-            if plan.get("15m_trigger_started_at"):
-                lines.append(f"زمان شروع سبد: {plan['15m_trigger_started_at']}")
         if plan.get("entry_status") == "live_market_entry_confirmed":
             lines.append(f"قیمت ورود نهایی بازار: {plan.get('live_entry_price', plan.get('entry'))}")
         if status == "insufficient_data":
