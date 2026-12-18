@@ -10,6 +10,7 @@ from math import log1p
 from typing import Any
 
 from .technical_ratings import TV_INTERVAL_COLUMNS
+from .fatigue_guard import evaluate_hourly_fatigue
 
 SCHEMA_VERSION = "nexus.engine2.soft-zone-discovery.v3"
 MAX_CANDIDATES = 20
@@ -452,7 +453,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "qualified": False, "continuation_confirmed": False,
         "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
     }
+    fatigue = evaluate_hourly_fatigue(candles, direction) if _directional(direction) else {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False}
     rejects = []
+    if fatigue.get("blocked"):
+        rejects.append("hourly_reversal_guard_blocked" if fatigue.get("reversal_confirmed") else "hourly_fatigue_guard_blocked")
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
     if len(candles) < 80:
@@ -535,6 +539,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             key for key, ok in (reversal.get("confirmations") or {}).items() if ok
         ],
         "components": components, "trend_quality": quality,
+        "hourly_fatigue_guard": fatigue,
         "daily": {
             "adx14": quality["daily"].get("adx"), "efficiency_ratio_7d": daily.get("efficiency_ratio_7d"),
             "efficiency_ratio_14d": quality["daily"].get("er"),
@@ -683,7 +688,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance price-interaction areas and scores proximity smoothly up to 2 ATR; no confirmed pivot or reversal is required. Engine 3 owns pivot, reversal and entry confirmation. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
+                "policy": "BTC 1H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance areas and applies a directional fatigue/reversal guard before ranking; score >=60 or confirmed reversal is rejected. Engine 3 revalidates the guard before entry. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
@@ -695,7 +700,7 @@ class TrendIntelligenceEngine:
                                   "hourly_adx_er": 12, "zone_quality": 25,
                                   "turn_confirmation": 20, "4h_confluence": 8,
                                   "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Price may be inside or up to 2 ATR away, with distance scored continuously. Pivot/reversal confirmation is deferred to Engine 3.",
+                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Directional 1H fatigue/reversal guard runs before ranking; score >=60 or confirmed reversal blocks admission. Price may be inside or up to 2 ATR away, with distance scored continuously. Pivot/entry confirmation remains in Engine 3.",
             },
             "universe_count": len(assets), "scored_count": len(scoring_assets),
             "eligible_count": len(eligible), "selected_count": len(selected),
