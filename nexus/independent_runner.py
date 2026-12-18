@@ -2191,7 +2191,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
-        if _signal_cooldown_active(events, symbol, direction):
+        if _signal_cooldown_active(archive_events, symbol, direction):
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
             plan["plan_status"] = "one_hour_duplicate_signal_cooldown"
@@ -2493,7 +2493,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 # immutable archive so the report does not show a fresh
                 # provisional plan as if it were the issued signal.
                 archived_event = next(
-                    (event for event in events
+                    (event for event in [*events, *archive_events]
                      if str(event.get("candidate_id") or "") == candidate_id),
                     None,
                 )
