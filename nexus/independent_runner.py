@@ -2615,7 +2615,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                         published["distance_live_to_entry_pct"] = abs(current_price / archived_entry - 1.0) * 100.0
             elif "expired" in str(resolution_reason or ""):
                 published["status"] = "expired"
-            elif resolution_reason in ("engine3_invalidated", "swing_box_exit"):
+            elif resolution_reason in ("engine3_invalidated", "swing_box_exit", "level_departure_invalid"):
                 published["status"] = "invalidated"
                 if resolution_reason == "swing_box_exit":
                     published["signal_gate_status"] = "swing_box_exit"
