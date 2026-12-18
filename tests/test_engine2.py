@@ -6,6 +6,7 @@ from nexus.engine2 import (
     TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_cmf,
     _e2_dmi_adx, _e2_efficiency_ratio, _e2_macd, _e2_rsi,
     _hourly_candles, _hourly_swing_zone, _aggregate_six_hour_candles, _timeframe_quality,
+    _classify_level_position,
 )
 
 
@@ -112,7 +113,7 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertEqual(result["btc_gate"]["direction"],"bearish")
         self.assertEqual(result["market_direction_gate"]["dominant_direction"],"bearish")
 
-    def test_engine2_requires_live_price_inside_zone_without_pivot_confirmation(self):
+    def test_engine2_accepts_near_level_and_early_departure_but_rejects_overextension(self):
         asset = make_asset("bullish")
         zone = _hourly_swing_zone(asset, "bullish")
         self.assertTrue(zone.get("qualified"), zone)
@@ -121,9 +122,49 @@ class Engine2RewriteTests(unittest.TestCase):
                          "deferred_to_engine3")
         atr = zone["atr"]
         asset["last_price"] = zone["zone_high"] + 1.5 * atr
-        near_zone = _hourly_swing_zone(asset, "bullish")
-        self.assertFalse(near_zone.get("qualified"), near_zone)
-        self.assertEqual(near_zone.get("reason"), "price_not_inside_1h_zone")
+        overextended = _hourly_swing_zone(asset, "bullish")
+        self.assertFalse(overextended.get("qualified"), overextended)
+        self.assertEqual(overextended.get("reason"), "price_too_far_beyond_1h_level")
+
+    def test_level_position_prioritizes_directional_start_over_range(self):
+        flat = [{"open":100.4,"high":100.6,"low":100.3,"close":100.45} for _ in range(4)]
+        moving = [
+            {"open":100.1,"high":100.3,"low":100.0,"close":100.2},
+            {"open":100.2,"high":100.4,"low":100.1,"close":100.3},
+            {"open":100.3,"high":100.55,"low":100.2,"close":100.45},
+            {"open":100.45,"high":100.7,"low":100.4,"close":100.6},
+        ]
+        ranged = _classify_level_position(flat, 100.5, "bullish", 100.0, 101.0, 1.0)
+        starting = _classify_level_position(moving, 100.6, "bullish", 100.0, 101.0, 1.0)
+        self.assertTrue(ranged["eligible"])
+        self.assertEqual(ranged["state"], "inside_box_range")
+        self.assertEqual(starting["state"], "inside_box_directional_start")
+        self.assertGreater(starting["proximity_score"], ranged["proximity_score"])
+
+    def test_level_position_allows_early_exit_and_rejects_late_or_corrective_move(self):
+        rising = [
+            {"open":100.1,"high":100.3,"low":100.0,"close":100.2},
+            {"open":100.2,"high":100.5,"low":100.1,"close":100.4},
+            {"open":100.4,"high":100.8,"low":100.3,"close":100.7},
+            {"open":100.7,"high":101.3,"low":100.6,"close":101.2},
+        ]
+        early = _classify_level_position(rising, 101.2, "bullish", 100.0, 101.0, 1.0)
+        late = _classify_level_position(rising, 101.9, "bullish", 100.0, 101.0, 1.0)
+        correcting_bars = [
+            {"open":100.1,"high":100.4,"low":100.0,"close":100.3},
+            {"open":100.3,"high":101.0,"low":100.2,"close":100.8},
+            {"open":100.8,"high":102.0,"low":100.7,"close":101.8},
+            {"open":101.8,"high":101.9,"low":101.0,"close":101.2},
+        ]
+        correcting = _classify_level_position(correcting_bars, 101.2, "bullish", 100.0, 101.0, 1.0)
+        wrong_side = _classify_level_position(rising, 99.8, "bullish", 100.0, 101.0, 1.0)
+        self.assertTrue(early["eligible"])
+        self.assertEqual(early["state"], "early_directional_exit")
+        self.assertFalse(late["eligible"])
+        self.assertEqual(late["state"], "overextended")
+        self.assertFalse(correcting["eligible"])
+        self.assertEqual(correcting["state"], "counter_correction")
+        self.assertFalse(wrong_side["eligible"])
 
     def test_asset_requires_own_1h_and_4h_trends_to_match_btc_1h_permission(self):
         for timeframe in ("1h", "4h"):
