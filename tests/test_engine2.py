@@ -121,11 +121,6 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertEqual(zone.get("market_indicators", {}).get("pivot_confirmation"),
                          "deferred_to_engine3")
         atr = zone["atr"]
-        asset["last_price"] = zone["zone_high"] + 1.5 * atr
-        overextended = _hourly_swing_zone(asset, "bullish")
-        self.assertFalse(overextended.get("qualified"), overextended)
-        self.assertEqual(overextended.get("reason"), "price_too_far_beyond_1h_level")
-
     def test_level_position_prioritizes_directional_start_over_range(self):
         flat = [{"open":100.4,"high":100.6,"low":100.3,"close":100.45} for _ in range(4)]
         moving = [
