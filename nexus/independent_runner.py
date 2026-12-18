@@ -1865,6 +1865,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
                 "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید مجدد روند، ورود متوقف است.",
             })
+        elif plan.get("asset_4h_trend_aligned") is False:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+                "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ تأیید ورود متوقف است.",
+            })
         elif not trigger15.get("confirmed"):
             plan.update({
                 "status": "waiting_confirmation",
@@ -1956,6 +1962,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "status": "waiting_confirmation",
                 "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
                 "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
+            })
+            continue
+        if plan.get("asset_4h_trend_aligned") is False:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+                "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
             })
             continue
         # No one-hour trigger latch: both 15M and 5M triggers must still be
