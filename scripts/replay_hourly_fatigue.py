@@ -163,7 +163,8 @@ def main():
         "coins_blocked_at_least_once":len(blocked),
         "coins_with_first_block_near_local_exhaustion_proxy":len(timely),
         "timing_proxy_definition":"First block during rising 1H context; next 12h peak extension <=0.75 ATR and peak-to-trough range >=1 ATR. This is a timing diagnostic, not proof of optimality.",
-        "thresholds":{"caution_and_block":40,"hard_fatigue":60,"confirmed_reversal":"independent block"},
+        "fatigue_method":"directional_convergent_exhaustion_v2_closed_1h",
+        "thresholds":{"convergent_block_score":55,"minimum_independent_evidence_groups":2,"confirmed_reversal":"independent block","ema_extension":"diagnostic only"},
         "coin_summary":coin_out,
         "limitations":[
             "Only the fixed 50-symbol comparison universe is tested, not every Kraken contract.",
