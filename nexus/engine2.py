@@ -99,7 +99,7 @@ def _classify_level_position(
 
     extension = max(0.0, (price - zone_high) / atr if direction == "bullish"
                    else (zone_low - price) / atr)
-    recent = candles[-4:] if len(candles) >= 4 else candles
+    recent = candles[-6:] if len(candles) >= 6 else candles
     last = candles[-1] if candles else {}
     previous = candles[-2] if len(candles) >= 2 else {}
     end_close = last.get("close")
@@ -118,7 +118,13 @@ def _classify_level_position(
             counter_move_atr = max(0.0, (max(x.get("high", x.get("close", 0)) for x in recent) - end_close) / atr)
         else:
             counter_move_atr = max(0.0, (end_close - min(x.get("low", x.get("close", 0)) for x in recent)) / atr)
-    counter_correction = bool(extension >= 0.15 and counter_move_atr >= MAX_COUNTER_MOVE_ATR
+    prior_favorable_departure = bool(recent and (
+        max(x.get("high", x.get("close", 0)) for x in recent) > zone_high + 0.15 * atr
+        if direction == "bullish" else
+        min(x.get("low", x.get("close", 0)) for x in recent) < zone_low - 0.15 * atr
+    ))
+    counter_correction = bool(prior_favorable_departure
+                               and counter_move_atr >= MAX_COUNTER_MOVE_ATR
                                and not last_directional)
     if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
         state, reason, eligible = "overextended", "price_too_far_beyond_1h_level", False
