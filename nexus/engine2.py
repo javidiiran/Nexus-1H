@@ -583,6 +583,8 @@ class TrendIntelligenceEngine:
         direction = str(hourly.get("direction") or "unknown").lower()
         stage = str(hourly.get("stage") or hourly.get("trend_lifecycle_stage") or "unknown").lower()
         reasons = []
+        if hourly.get("status") != "ok":
+            reasons.append("btc_1h_data_unavailable")
         if direction not in ("bullish", "bearish"):
             reasons.append("btc_1h_has_no_directional_trend")
         stamp = _number(hourly.get("last_closed_candle_time") or btc.get("last_closed_1h_candle_ms"))
