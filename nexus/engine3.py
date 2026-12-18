@@ -648,12 +648,20 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
 
     fatigue = evaluate_hourly_fatigue(h1, direction)
     result["hourly_fatigue_guard"] = fatigue
+    if fatigue.get("status") == "unknown":
+        result.update({
+            "status": "blocked_fatigue_data",
+            "signal_gate_status": "hourly_fatigue_data_unavailable",
+            "plan_status": "hourly_fatigue_history_unavailable",
+            "reason": "تاریخچهٔ بستهٔ یک‌ساعته برای ارزیابی خستگی کامل نیست؛ برای جلوگیری از عبور بدون کنترل، صدور سیگنال متوقف شد.",
+        })
+        return result
     if fatigue.get("blocked"):
         result.update({
             "status": "blocked_fatigue",
             "signal_gate_status": "hourly_fatigue_guard_blocked",
             "plan_status": "hourly_fatigue_or_reversal_detected",
-            "reason": "محافظ خستگی/برگشت یک‌ساعته در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
+            "reason": "محافظ خستگی/برگشت همگرا در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
         })
         return result
 
