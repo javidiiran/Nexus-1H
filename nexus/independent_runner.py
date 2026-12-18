@@ -622,12 +622,13 @@ def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> b
     extension = max(0.0, (price-high)/atr if direction == "bullish" and atr
                     else (low-price)/atr if direction == "bearish" and atr
                     else 0.0)
+    position = setup.get("level_position") or {}
+    if position.get("state") in ("counter_correction", "overextended", "wrong_side", "weak_departure"):
+        return False
     if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
         return False
     if extension > 0:
-        position = setup.get("level_position") or {}
-        return bool(position.get("moving_toward_signal") is True
-                    and position.get("state") not in ("counter_correction", "overextended"))
+        return bool(position.get("moving_toward_signal") is True)
     return True
 
 
@@ -1950,8 +1951,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_price = prices.get(symbol.upper())
         plan["live_price"] = live_price
         direction = str(candidate.get("direction") or "")
-        plan["swing_setup"] = dict(candidate.get("swing_setup") or {})
-        plan["level_position"] = dict(plan["swing_setup"].get("level_position") or {})
+        fresh_swing_setup = plan.get("swing_setup") or candidate.get("swing_setup") or {}
+        plan["swing_setup"] = dict(fresh_swing_setup)
+        plan["level_position"] = dict(
+            plan.get("level_position") or plan["swing_setup"].get("level_position") or {}
+        )
+        if plan["level_position"]:
+            plan["swing_setup"]["level_position"] = dict(plan["level_position"])
+            plan["swing_setup"]["price_position"] = plan["level_position"].get("state")
         plan["level_position_fa"] = {
             "inside_box_range": "داخل باکس سطح؛ رنج",
             "inside_box_directional_start": "داخل باکس سطح؛ آغاز حرکت هم‌جهت",
@@ -1960,7 +1967,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "counter_correction": "اصلاح خلاف جهت پس از خروج",
             "overextended": "بیش‌ازحد دور از سطح",
         }.get(plan["level_position"].get("state"), "موقعیت سطح نامشخص")
-        swing_box_status = _candidate_swing_box_status(candidate, live_price)
+        level_candidate = dict(candidate)
+        level_candidate["swing_setup"] = plan["swing_setup"]
+        swing_box_status = _candidate_swing_box_status(level_candidate, live_price)
         plan["live_price_inside_swing_box"] = (
             True if swing_box_status is True and plan["level_position"].get("state", "").startswith("inside_box")
             else False if swing_box_status is False else None
