@@ -1347,9 +1347,13 @@ def _final_signal_geometry(
         leverage = 10.0
     margin_loss = risk_pct * float(leverage) if risk_pct is not None else None
 
-    # SL/TP are structural diagnostics, not extra signal gates. Never invent
-    # a level: when a valid 15M stop or 1H target is unavailable, publish it as
-    # unavailable while allowing the confirmed 15M/5M/1M + BTC-direction signal.
+    # A final signal must include the agreed structural risk levels: a valid
+    # stop beyond the 15M swing and at least one intact 1H target in direction.
+    # Reward/risk and leverage exposure remain diagnostics, not extra vetoes.
+    if stop is None:
+        return {"valid": False, "reason": "حد ضرر معتبر پشت سویینگ ۱۵دقیقه در سمت درست قیمت زنده موجود نیست."}
+    if not targets:
+        return {"valid": False, "reason": "هیچ هدف ساختاری معتبر یک‌ساعته در جهت سیگنال و فراتر از قیمت ورود زنده موجود نیست."}
     return {
         "valid": True, "entry_price": entry, "stop_loss": stop,
         "targets": targets, "risk_distance": risk_distance,
