@@ -320,7 +320,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_preserves_incumbent_inside_fixed_box_when_daily_stage_pauses_new_admissions(
+    def test_engine2_preserves_aligned_incumbent_when_btc_stage_is_report_only(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
@@ -341,17 +341,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "late_or_extended": True, "range_like": False,
             }},
             "assets": {"PF_KEEPUSD": {
-                "last_price": 100.0,
+                "data_status": "ok", "last_price": 100.0,
                 "timeframes": {
-                    "1h": {"direction": "bullish"},
-                    "4h": {"direction": "bullish"},
+                    "1h": {"status": "ok", "direction": "bullish"},
+                    "4h": {"status": "ok", "direction": "bullish"},
                     "technical_rating": {"ratings": {}},
                 },
             }},
         }
         raw_result = {
-            "btc_gate": {"active": False, "direction": "bullish", "stage": "late_or_extended",
-                         "rejection_reasons": ["btc_1h_trend_is_late"]},
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "late_or_extended",
+                         "rejection_reasons": []},
             "selected_top_20": [], "all_asset_evaluations": [],
             "eligible_count": 0, "universe_count": 1,
         }
@@ -381,7 +381,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_retains_incumbent_when_admission_checks_fail_but_updates_rank_metrics(
+    def test_engine2_drops_incumbent_when_current_asset_trends_are_not_aligned(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
@@ -401,8 +401,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
             }},
-            "assets": {"PF_KEEPUSD": {"last_price": 100.0, "timeframes": {
-                "1h": {"direction": "bearish"}, "4h": {"direction": "neutral"},
+            "assets": {"PF_KEEPUSD": {"data_status": "ok", "last_price": 100.0, "timeframes": {
+                "1h": {"status": "ok", "direction": "bearish"},
+                "4h": {"status": "ok", "direction": "neutral"},
             }}},
         }
         evaluation = {
@@ -430,11 +431,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
-        kept = documents[-1]["selected_top_20"][0]
-        self.assertEqual(kept["candidate_id"], "incumbent-rank")
-        self.assertEqual(kept["score"], 95.0)
-        self.assertFalse(kept["latest_evaluation_eligible"])
-        self.assertTrue(kept["retention_override"])
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(documents[-1]["active_candidates"], [])
         self.assertEqual(documents[-1]["newly_selected_count"], 0)
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
