@@ -1128,7 +1128,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(resolved["swing_setup"], candidate["swing_setup"])
         self.assertTrue(status_docs)
         self.assertEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
-        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "level_departure_invalid")
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "invalidated")
         send.assert_not_called()
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
