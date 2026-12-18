@@ -97,8 +97,14 @@ def _classify_level_position(
     if direction == "bearish" and price > zone_high:
         return {"eligible": False, "state": "wrong_side", "reason": "price_above_bearish_resistance"}
 
-    extension = max(0.0, (price - zone_high) / atr if direction == "bullish"
-                   else (zone_low - price) / atr)
+    # Measure proximity from the box midpoint (not its near edge).
+    # The signed value is positive only when price is beyond the midpoint
+    # in the permitted direction; the absolute coefficient is reported too.
+    box_center = (zone_low + zone_high) / 2.0
+    signed_center_distance_atr = ((price - box_center) / atr if direction == "bullish"
+                                  else (box_center - price) / atr)
+    center_distance_atr = abs(price - box_center) / atr
+    extension = max(0.0, signed_center_distance_atr)
     recent = candles[-6:] if len(candles) >= 6 else candles
     last = candles[-1] if candles else {}
     previous = candles[-2] if len(candles) >= 2 else {}
@@ -158,7 +164,10 @@ def _classify_level_position(
         proximity_score *= max(0.0, 1.0 - extension / MAX_FAVORABLE_LEVEL_EXTENSION_ATR * 0.35)
     return {
         "eligible": eligible, "state": state, "reason": reason,
-        "distance_atr": round(extension, 4), "extension_atr": round(extension, 4),
+        "distance_atr": round(center_distance_atr, 4),
+        "center_distance_atr": round(center_distance_atr, 4),
+        "signed_center_distance_atr": round(signed_center_distance_atr, 4),
+        "extension_atr": round(extension, 4),
         "counter_move_atr": round(counter_move_atr, 4), "move_3bar_atr": round(move_3bar_atr, 4),
         "moving_toward_signal": moving_toward, "last_closed_candle_directional": last_directional,
         "last_closed_candle_counter_directional": last_counter_directional,
@@ -427,10 +436,13 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
         candidates.append({
             "qualified": True, "timeframe": "1h", "location": location,
-            "zone_low": low_box, "zone_high": high_box, "level": level,
+            "zone_low": low_box, "zone_high": high_box, "box_center": (low_box + high_box) / 2.0,
+            "level": level,
             "pivot_price": None, "pivot_type": None, "pivot_shape": "price_interaction_cluster",
             "age_bars": age, "age_minutes": age * 60, "distance_atr": distance,
-            "atr": atr, "price": price, "touch_count": len(points),
+            "atr": atr, "price": price, "center_distance_atr": position.get("center_distance_atr"),
+            "signed_center_distance_atr": position.get("signed_center_distance_atr"),
+            "touch_count": len(points),
             "average_rejection_atr": avg_reaction, "zone_score": round(score, 2),
             "zone_strength": round(structural_score, 2),
             "selection_score": round(score + 5 * _clamp(1 - age / 120), 3),
@@ -673,6 +685,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "allowed_price_box_low": zone.get("zone_low"), "allowed_price_box_high": zone.get("zone_high"),
         "supply_demand_zone_low": zone.get("zone_low"), "supply_demand_zone_high": zone.get("zone_high"),
         "current_price": price, "distance_atr": zone.get("distance_atr"),
+        "center_distance_atr": zone.get("center_distance_atr"),
+        "signed_center_distance_atr": zone.get("signed_center_distance_atr"),
+        "box_center": zone.get("box_center"),
         "atr": zone.get("atr"), "zone_score": zone.get("zone_score"),
         "level_position": zone.get("level_position") or {},
         "price_position": zone.get("price_position"),
