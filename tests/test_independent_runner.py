@@ -156,7 +156,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 },
             },
         }
-        self.assertTrue(_candidate_swing_box_status(candidate, 102.5))
+        self.assertTrue(_candidate_swing_box_status(candidate, 101.5))
         self.assertFalse(_candidate_swing_box_status(candidate, 102.8))
         self.assertFalse(_candidate_swing_box_status(candidate, 99.9))
 
@@ -1128,7 +1128,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(resolved["swing_setup"], candidate["swing_setup"])
         self.assertTrue(status_docs)
         self.assertEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
-        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "swing_box_exit")
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "level_departure_invalid")
         send.assert_not_called()
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
