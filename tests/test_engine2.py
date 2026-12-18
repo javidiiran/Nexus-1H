@@ -122,7 +122,7 @@ class Engine2RewriteTests(unittest.TestCase):
         asset["last_price"] = zone["zone_high"] + 1.5 * atr
         near_zone = _hourly_swing_zone(asset, "bullish")
         self.assertFalse(near_zone.get("qualified"), near_zone)
-        self.assertEqual(near_zone.get("reason"), "no_structural_1h_price_area")
+        self.assertEqual(near_zone.get("reason"), "price_not_inside_1h_zone")
 
     def test_asset_requires_own_1h_and_4h_trends_to_match_btc_1h_permission(self):
         for timeframe in ("1h", "4h"):
