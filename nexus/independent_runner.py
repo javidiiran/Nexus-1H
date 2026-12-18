@@ -355,7 +355,8 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
     return True
 
 def _dispatch_engine2_refill(
-    token: str, repository: str, force_reselect: bool = False
+    token: str, repository: str, force_reselect: bool = False,
+    source_generated_at: str | None = None,
 ) -> bool:
     """Dispatch one Engine 2 pass for a newly published Engine 1 package or Engine 3 refill request."""
     if not token or not repository:
@@ -378,17 +379,28 @@ def _dispatch_engine2_refill(
         )
         active_response.raise_for_status()
         runs = active_response.json().get("workflow_runs") or []
-        if any(
-            run.get("head_branch") == "main"
+        active_runs = [
+            run for run in runs
+            if run.get("head_branch") == "main"
             and run.get("status") in ("queued", "pending", "in_progress")
-            for run in runs
-        ):
-            print(
-                "engine1: Engine 2 monitor is already active; "
-                "newest snapshot will be consumed on its next ten-minute tick.",
-                flush=True,
+        ]
+        if active_runs:
+            # A queued consumer will load the newest snapshot when it starts.
+            if any(run.get("status") in ("queued", "pending") for run in active_runs):
+                print("engine1: an Engine 2 pass is already queued and will consume the newest snapshot.", flush=True)
+                return True
+            source_at = parse_time(source_generated_at)
+            newest_started = max(
+                (parse_time(run.get("run_started_at") or run.get("created_at")) for run in active_runs),
+                default=None,
             )
-            return True
+            if source_at is None or newest_started is None or newest_started >= source_at:
+                print("engine1: an Engine 2 pass started after the current snapshot and will consume it.", flush=True)
+                return True
+            # The active pass started before this Engine 1 publication and may
+            # already have loaded the previous package. Queue one follow-up pass;
+            # the workflow concurrency group keeps this to a single pending run.
+            print("engine1: queueing one Engine 2 follow-up for the newer Engine 1 snapshot.", flush=True)
     except requests.RequestException as exc:
         print(
             f"engine1: could not verify Engine 2 monitor state; attempting dispatch: "
@@ -586,7 +598,10 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     save_json(ENGINE1_STATE_PATH, state, token, repository,
               "Persist silent NEXUS Engine 1 BTC regime state")
     force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
-    if _dispatch_engine2_refill(token, repository, force_reselect=force_reselect):
+    if _dispatch_engine2_refill(
+        token, repository, force_reselect=force_reselect,
+        source_generated_at=context.get("generated_at"),
+    ):
         if force_reselect:
             os.environ["NEXUS_FORCE_RESELECT"] = "false"
         print("engine1: published fresh market package and dispatched Engine 2.", flush=True)
@@ -911,8 +926,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        # Apply the BTC 1H direction/stage gate before optional Futures
-        # fallback requests. A closed gate stops new Engine 2 admissions.
+        # Apply the BTC 1H direction/data-validity gate before optional Futures
+        # fallback requests. Lifecycle stage is informational only.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
             fallback = supplement_missing_engine1_futures_data(context)
