@@ -63,7 +63,7 @@ def main():
             if adir!=bdir or bdir not in ("bullish","bearish"): continue
             afat=evaluate_hourly_fatigue(hist,bdir)
             future=rows[idx+1:idx+13]
-            if len(future)<6: continue
+            if len(future)<12: continue
             atr=afat.get("atr14") or 0
             peak=max(x["high"] for x in future); trough=min(x["low"] for x in future)
             if atr<=0: continue
