@@ -2203,6 +2203,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_price = prices.get(str(plan.get("symbol") or "").upper())
         zone = plan.get("entry_zone") or {}
         published = dict(plan)
+        published["swing_setup"] = dict(candidate.get("swing_setup") or {})
+        published["level_position"] = dict(published["swing_setup"].get("level_position") or {})
+        published["level_position_fa"] = {
+            "inside_box_range": "داخل باکس سطح؛ رنج",
+            "inside_box_directional_start": "داخل باکس سطح؛ آغاز حرکت هم‌جهت",
+            "initial_directional_move": "خروج اولیه/حرکت آغازین هم‌جهت",
+            "early_directional_exit": "خروج اولیه تأییدشده در جهت سیگنال",
+            "counter_correction": "اصلاح خلاف جهت پس از خروج",
+            "overextended": "بیش‌ازحد دور از سطح",
+            "wrong_side": "شکست سمت مخالف سطح",
+            "weak_departure": "خروج بدون حرکت هم‌جهت معتبر",
+        }.get(published["level_position"].get("state"), "موقعیت سطح نامشخص")
         live_inside_zone = (
             live_price is not None
             and isinstance(zone.get("low"), (int, float))
@@ -2273,6 +2285,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "protective_stop_available": isinstance(plan.get("stop_loss"), (int, float)),
                 "live_price_available": isinstance(live_price, (int, float)) and live_price > 0,
                 "live_price_inside_swing_box": plan.get("live_price_inside_swing_box"),
+                "live_price_in_level_entry_window": plan.get("live_price_in_level_entry_window"),
+                "level_position": published.get("level_position"),
+                "level_position_fa": published.get("level_position_fa"),
                 "swing_box_active": plan.get("swing_box_active"),
                 "technical_confirmations_complete": bool(plan.get("live_entry_confirmed")),
                 "live_market_entry_validated": False,
