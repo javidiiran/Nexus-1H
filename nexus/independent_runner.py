@@ -1131,30 +1131,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
-        # Revalidate every incumbent against the latest asset data. Retention
-        # never overrides the coin's own 1H/4H direction alignment or its
-        # directional fatigue guard; BTC lifecycle stage remains report-only.
-        if not isinstance(asset, dict) or asset.get("data_status") != "ok":
-            continue
-        asset_tfs = asset.get("timeframes") or {}
-        asset_1h = asset_tfs.get("1h") or {}
-        asset_4h = asset_tfs.get("4h") or {}
-        if (
-            asset_1h.get("status") != "ok"
-            or asset_4h.get("status") != "ok"
-            or str(asset_1h.get("direction") or "").lower() != old_direction
-            or str(asset_4h.get("direction") or "").lower() != old_direction
-        ):
+        # Check the immutable admission-time box before other data gates. Even
+        # when trend fields are incomplete, a known live price outside that box
+        # must block immediate readmission of the same symbol/direction/zone.
+        if not isinstance(asset, dict):
             continue
         current_price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
         if current_price is None or current_price <= 0:
-            continue
-        fresh_item = raw_evaluations_by_key.get(key)
-        fatigue = (
-            (fresh_item or {}).get("hourly_fatigue_guard")
-            or evaluate_hourly_fatigue(_hourly_candles(asset), old_direction)
-        )
-        if fatigue.get("blocked") is True:
             continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
@@ -1168,6 +1151,28 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 }
             else:
                 blocked.pop(key, None)
+            continue
+
+        # Retention never overrides the coin's own 1H/4H direction alignment
+        # or its directional fatigue guard; BTC lifecycle stage is report-only.
+        if asset.get("data_status") != "ok":
+            continue
+        asset_tfs = asset.get("timeframes") or {}
+        asset_1h = asset_tfs.get("1h") or {}
+        asset_4h = asset_tfs.get("4h") or {}
+        if (
+            asset_1h.get("status") != "ok"
+            or asset_4h.get("status") != "ok"
+            or str(asset_1h.get("direction") or "").lower() != old_direction
+            or str(asset_4h.get("direction") or "").lower() != old_direction
+        ):
+            continue
+        fresh_item = raw_evaluations_by_key.get(key)
+        fatigue = (
+            (fresh_item or {}).get("hourly_fatigue_guard")
+            or evaluate_hourly_fatigue(_hourly_candles(asset), old_direction)
+        )
+        if fatigue.get("blocked") is True:
             continue
         # Refresh ranking metrics for an incumbent even when today's
         # preselection checks fail. Eligibility is not re-applied to retained
