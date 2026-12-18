@@ -108,6 +108,11 @@ def _classify_level_position(
         if direction == "bullish" else
         (last.get("close", 0) < last.get("open", 0) and last.get("close", 0) < previous.get("close", 0))
     ))
+    last_counter_directional = bool(previous and (
+        (last.get("close", 0) < last.get("open", 0) and last.get("close", 0) < previous.get("close", 0))
+        if direction == "bullish" else
+        (last.get("close", 0) > last.get("open", 0) and last.get("close", 0) > previous.get("close", 0))
+    ))
     start_close = recent[0].get("close") if recent else None
     move_3bar_atr = ((end_close - start_close) / atr if direction == "bullish"
                      else (start_close - end_close) / atr) if start_close is not None and end_close is not None else 0.0
@@ -123,9 +128,12 @@ def _classify_level_position(
         if direction == "bullish" else
         min(x.get("low", x.get("close", 0)) for x in recent) < zone_low - 0.15 * atr
     ))
-    counter_correction = bool(prior_favorable_departure
-                               and counter_move_atr >= MAX_COUNTER_MOVE_ATR
-                               and not last_directional)
+    # Once price has departed favorably, reject the first confirmed counter-direction
+    # candle; the ATR threshold remains a secondary guard for a deeper pullback.
+    counter_correction = bool(prior_favorable_departure and (
+        last_counter_directional or
+        (counter_move_atr >= MAX_COUNTER_MOVE_ATR and not last_directional)
+    ))
     if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
         state, reason, eligible = "overextended", "price_too_far_beyond_1h_level", False
     elif counter_correction:
@@ -153,6 +161,7 @@ def _classify_level_position(
         "distance_atr": round(extension, 4), "extension_atr": round(extension, 4),
         "counter_move_atr": round(counter_move_atr, 4), "move_3bar_atr": round(move_3bar_atr, 4),
         "moving_toward_signal": moving_toward, "last_closed_candle_directional": last_directional,
+        "last_closed_candle_counter_directional": last_counter_directional,
         "proximity_score": round(proximity_score, 3),
         "max_favorable_extension_atr": MAX_FAVORABLE_LEVEL_EXTENSION_ATR,
     }
@@ -282,8 +291,8 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     """Discover 1H supply/demand areas from repeated price interaction, without pivot confirmation.
 
     Engine 2 owns location discovery only. Pivot confirmation and entry timing
-    are deliberately deferred to Engine 3. Price proximity is a continuous
-    score: candidates up to 2 ATR from the box remain eligible for ranking.
+    are deliberately deferred to Engine 3. Candidates qualify only inside
+    the box or during an early aligned departure no farther than 0.75 ATR.
     """
     if direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "btc_1h_direction_unavailable"}
