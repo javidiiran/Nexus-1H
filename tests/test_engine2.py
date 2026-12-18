@@ -1,5 +1,6 @@
 import time
 import unittest
+from unittest.mock import patch
 
 from nexus.engine2 import (
     TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_cmf,
@@ -134,6 +135,24 @@ class Engine2RewriteTests(unittest.TestCase):
                 f"asset_{timeframe}_trend_not_aligned_with_permitted_direction",
                 item["rejection_reasons"],
             )
+
+    def test_closed_1h_turn_is_scored_without_becoming_a_hard_admission_gate(self):
+        asset = make_asset("bullish")
+        turn = {
+            "qualified": True, "continuation_confirmed": True,
+            "confirmation_count": 3,
+            "confirmations": {
+                "price_action": True, "rsi_turn": True,
+                "macd_histogram_turn": True, "cmf_pressure": False,
+            },
+        }
+        with patch("nexus.engine2._hourly_reversal", return_value=turn) as evaluator:
+            item = _asset_score(asset, 2_000_000, direction_override="bullish")
+        evaluator.assert_called_once()
+        self.assertTrue(item["eligible"])
+        self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
+        self.assertEqual(item["components"]["turn_confirmation"], 15.0)
+        self.assertIn("rsi_turn", item["evidence"])
 
     def test_candidate_output_has_box_confirmation_and_rank_fields(self):
         asset=make_asset("bullish")
