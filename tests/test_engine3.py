@@ -569,6 +569,36 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["signal_gate_status"], "waiting_for_asset_1h_trend_alignment")
 
 
+    def test_staged_entry_waits_when_asset_4h_confirmation_is_not_aligned(self):
+        candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
+        confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": 0.8}
+        with patch("nexus.engine3._closed_candles", return_value=candles), \
+             patch("nexus.engine3.evaluate_hourly_fatigue", return_value={"blocked": False, "score": 0}), \
+             patch("nexus.engine3._ema", side_effect=lambda values, period: 110.0 if period == 20 else 100.0), \
+             patch("nexus.engine3._ema_series", return_value=[100.0] * 70), \
+             patch("nexus.engine3._atr", return_value=1.0), \
+             patch("nexus.engine3._recent_15m_protective_stop", return_value=(99.0, 99.25)), \
+             patch("nexus.engine3._smc_order_block", return_value={"status": "none"}), \
+             patch("nexus.engine3._limit_entry_zone", return_value=None), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(None, {"tp1": 110.0})), \
+             patch("nexus.engine3._directional_momentum_state", return_value=confirmed), \
+             patch("nexus.engine3._15m_trigger_confirmation", return_value=confirmed), \
+             patch("nexus.engine3._five_minute_alignment", return_value=confirmed), \
+             patch("nexus.engine3._timeframe_support", return_value={"score": 1, "checks": {"rsi_recovery": True}}), \
+             patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
+             patch("nexus.engine3._macd_line_aligned", return_value=confirmed), \
+             patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}}):
+            result = _plan_one_triggered(
+                {**self.candidate, "direction": "bullish", "hourly": {
+                    "asset_1h_trend_direction": "bullish", "four_hour_direction": "bearish",
+                }},
+                candles, candles, candles, candles, self.now
+            )
+        self.assertTrue(result["asset_1h_trend_aligned"])
+        self.assertFalse(result["asset_4h_trend_aligned"])
+        self.assertEqual(result["signal_gate_status"], "waiting_for_asset_4h_trend_alignment")
+
+
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
         now_ms = int(__import__("time").time() * 1000)
         h1 = [candle(now_ms - (100-i)*3600000, 100+i*0.1) for i in range(90)]
