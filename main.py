@@ -81,7 +81,25 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     fatigue_score = fatigue.get("score")
     fatigue_status = {"healthy": "سالم", "caution": "احتیاط/خارج از فهرست", "blocked": "مسدود", "unknown": "نامشخص"}.get(fatigue.get("status"), "نامشخص")
     fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else " | خستگی ۱H: نامشخص")
-    return (f"{circle}{priority_badges} {symbol}{score_text}{fatigue_text} | رشد روزانه: {pct(day_change)} | "
+    swing = item.get("swing_setup") or {}
+    position = item.get("level_position") or swing.get("level_position") or {}
+    position_labels = {
+        "inside_box_range": "داخل باکس سطح/رنج",
+        "inside_box_directional_start": "داخل باکس/آغاز حرکت هم‌جهت",
+        "initial_directional_move": "حرکت آغازین هم‌جهت با سطح",
+        "early_directional_exit": "خروج اولیه هم‌جهت از سطح",
+        "counter_correction": "اصلاح خلاف جهت",
+        "overextended": "بیش‌ازحد دور از سطح",
+        "wrong_side": "شکست سمت مخالف سطح",
+        "weak_departure": "خروج بدون حرکت هم‌جهت معتبر",
+    }
+    position_state = position_labels.get(position.get("state"))
+    if not position_state:
+        position_state = position_labels.get(swing.get("price_position"))
+    level_text = f" | موقعیت نسبت به سطح ۱H: {position_state}" if position_state else ""
+    extension = position.get("extension_atr", swing.get("distance_atr"))
+    extension_text = f" ({float(extension):.2f} ATR)" if isinstance(extension, (int, float)) and extension > 0 else ""
+    return (f"{circle}{priority_badges} {symbol}{score_text}{fatigue_text}{level_text}{extension_text} | رشد روزانه: {pct(day_change)} | "
             f"رشد ساعتی: {pct(hour_change)} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 
