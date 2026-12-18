@@ -124,6 +124,17 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertFalse(near_zone.get("qualified"), near_zone)
         self.assertEqual(near_zone.get("reason"), "no_structural_1h_price_area")
 
+    def test_asset_requires_own_1h_and_4h_trends_to_match_btc_1h_permission(self):
+        for timeframe in ("1h", "4h"):
+            asset = make_asset("bullish")
+            asset["timeframes"][timeframe]["direction"] = "bearish"
+            item = _asset_score(asset, 2_000_000, direction_override="bullish")
+            self.assertFalse(item["eligible"])
+            self.assertIn(
+                f"asset_{timeframe}_trend_not_aligned_with_permitted_direction",
+                item["rejection_reasons"],
+            )
+
     def test_candidate_output_has_box_confirmation_and_rank_fields(self):
         asset=make_asset("bullish")
         item=_asset_score(asset, 2_000_000, direction_override="bullish")
