@@ -72,6 +72,8 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "btc_direction_matches": condition.get("btc_direction_matches"),
             "entry_setup_confirmed": plan.get("entry_setup_confirmed"),
             "live_price_inside_entry_zone": plan.get("live_price_inside_entry_zone"),
+            "live_price_in_level_entry_window": plan.get("live_price_in_level_entry_window"),
+            "level_position": (plan.get("level_position") or {}).get("state"),
             "signal_delivery_status": plan.get("signal_delivery_status"),
             "resolution_reason": plan.get("resolution_reason"),
         })
