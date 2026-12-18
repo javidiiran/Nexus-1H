@@ -62,7 +62,7 @@ def _macd_histogram(values: list[float]) -> list[float]:
 
 
 def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> dict[str, Any]:
-    """Score only exhaustion against the proposed direction; >=60 or a confirmed turn blocks."""
+    """Score directional exhaustion; >=40 is held out of the final list pending review."""
     direction = str(direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return {"status": "unknown", "score": None, "blocked": False,
@@ -146,16 +146,19 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
         histogram > 0 >= prior_hist)
     reversal_votes = sum((below_ema, adverse_momentum, rsi_turn, macd_cross))
     reversal = bool(below_ema and reversal_votes >= 3)
-    blocked = score >= 60 or reversal
+    # Scores 40-59 are not admitted to the final 20 until separately reviewed;
+    # >=60 is a hard fatigue rejection. A confirmed structural turn always blocks.
+    blocked = score >= 40 or reversal
     return {
-        "status": "blocked" if blocked else "caution" if score >= 40 else "healthy",
+        "status": "blocked" if score >= 60 or reversal else "caution" if score >= 40 else "healthy",
         "score": score, "blocked": blocked, "reversal_confirmed": reversal,
-        "threshold": 60, "components": components, "rsi14": round(rsi_now, 2),
+        "threshold": 40, "hard_block_threshold": 60, "components": components, "rsi14": round(rsi_now, 2),
         "macd_histogram": histogram, "macd_histogram_previous": prior_hist,
         "ema20": ema20, "atr14": atr, "extension_atr": round(extension, 3),
         "cmf20": round(cmf, 4) if cmf is not None else None,
         "reversal_votes": reversal_votes,
         "reason": "hourly_reversal_confirmed" if reversal else
-                  "hourly_fatigue_score_at_or_above_60" if score >= 60 else None,
+                  "hourly_fatigue_score_at_or_above_60" if score >= 60 else
+                  "hourly_fatigue_score_requires_review" if score >= 40 else None,
         "method": "directional_rsi_macd_ema20_atr_candles_and_money_flow_v1",
     }
