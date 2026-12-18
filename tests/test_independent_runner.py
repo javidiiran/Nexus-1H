@@ -135,7 +135,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
         self.assertEqual(result["pivot_timeframe"], "engine3")
-        self.assertEqual(result["price_check_status"], "inside_original_1h_swing_box")
+        self.assertEqual(result["price_check_status"], "inside_original_1h_level")
         asset["last_price"] = 102.5
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
         unavailable = _swing_persistence_setup(None, "bullish", stored)
@@ -144,6 +144,37 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
 
     @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
+    def test_candidate_level_window_allows_early_departure_but_not_overextension(self):
+        candidate = {
+            "direction": "bullish",
+            "swing_setup": {
+                "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 100.0,
+                "allowed_price_box_high": 102.0,
+                "atr": 1.0,
+                "level_position": {
+                    "state": "inside_box_directional_start",
+                    "moving_toward_signal": True,
+                },
+            },
+        }
+        self.assertTrue(_candidate_swing_box_status(candidate, 102.5))
+        self.assertFalse(_candidate_swing_box_status(candidate, 102.8))
+        self.assertFalse(_candidate_swing_box_status(candidate, 99.9))
+
+    def test_candidate_favorable_departure_without_directional_evidence_is_rejected(self):
+        candidate = {
+            "direction": "bullish",
+            "swing_setup": {
+                "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 100.0,
+                "allowed_price_box_high": 102.0,
+                "atr": 1.0,
+                "level_position": {"state": "inside_box_range", "moving_toward_signal": False},
+            },
+        }
+        self.assertFalse(_candidate_swing_box_status(candidate, 102.2))
+
     def test_final_signal_time_is_rendered_in_tehran_with_elapsed_age(self, now):
         local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
         self.assertEqual(local_time, "2026-12-16 15:30:00")
