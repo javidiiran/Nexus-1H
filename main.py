@@ -80,7 +80,7 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     fatigue = item.get("hourly_fatigue_guard") or {}
     fatigue_score = fatigue.get("score")
     fatigue_status = {"healthy": "سالم", "caution": "احتیاط", "blocked": "مسدود", "unknown": "نامشخص"}.get(fatigue.get("status"), "نامشخص")
-    fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else "")
+    fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else " | خستگی ۱H: نامشخص")
     components = item.get("components") or {}
     daily_points = components.get("daily_adx_er_and_directional_movement_25pct")
     daily_points_text = (f" | امتیاز ADX+ER و حرکت هم‌جهت روزانه: {float(daily_points):.1f}/25"
