@@ -615,10 +615,12 @@ def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> b
         return False
     if direction == "bearish" and price > high:
         return False
-    extension = max(0.0, (price-high)/float(setup.get("atr") or 0.0)
-                    if direction == "bullish" and _number(setup.get("atr")) and float(setup.get("atr")) > 0
-                    else (low-price)/float(setup.get("atr"))
-                    if direction == "bearish" and _number(setup.get("atr")) and float(setup.get("atr")) > 0
+    favorable_outside = (direction == "bullish" and price > high) or (direction == "bearish" and price < low)
+    atr = _number(setup.get("atr"))
+    if favorable_outside and (atr is None or atr <= 0):
+        return False
+    extension = max(0.0, (price-high)/atr if direction == "bullish" and atr
+                    else (low-price)/atr if direction == "bearish" and atr
                     else 0.0)
     if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
         return False
