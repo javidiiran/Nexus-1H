@@ -431,26 +431,29 @@ class FinalSignalGeometryTests(unittest.TestCase):
         self.assertTrue(geometry["valid"], geometry)
         self.assertLess(geometry["nearest_target_reward_risk"], 1.0)
 
-    def test_signal_geometry_rejects_crossed_stop(self):
+    def test_signal_geometry_reports_crossed_stop_without_vetoing_signal(self):
         geometry = runner._final_signal_geometry(
             {"stop_loss": 98.0, "targets": {"tp1": 105.0}},
             100.0,
             "bearish",
         )
-        self.assertFalse(geometry["valid"], geometry)
-        self.assertIn("حد ضرر معتبر", geometry["reason"])
+        self.assertTrue(geometry["valid"], geometry)
+        self.assertFalse(geometry["protective_stop_available"])
+        self.assertFalse(geometry["structural_target_available"])
 
-    def test_signal_geometry_rejects_missing_structural_target(self):
+    def test_signal_geometry_reports_missing_target_without_vetoing_signal(self):
         geometry = runner._final_signal_geometry(
             {"stop_loss": 98.0, "targets": {}}, 100.0, "bullish"
         )
-        self.assertFalse(geometry["valid"], geometry)
-        self.assertIn("هدف ساختاری معتبر", geometry["reason"])
+        self.assertTrue(geometry["valid"], geometry)
+        self.assertTrue(geometry["protective_stop_available"])
+        self.assertFalse(geometry["structural_target_available"])
         no_levels = runner._final_signal_geometry(
             {"stop_loss": None, "targets": {}}, 100.0, "bullish"
         )
-        self.assertFalse(no_levels["valid"], no_levels)
-        self.assertIn("حد ضرر معتبر", no_levels["reason"])
+        self.assertTrue(no_levels["valid"], no_levels)
+        self.assertFalse(no_levels["protective_stop_available"])
+        self.assertFalse(no_levels["structural_target_available"])
 
     def test_signal_is_allowed_when_leveraged_stop_risk_exceeds_thirty_percent(self):
         geometry = runner._final_signal_geometry(
