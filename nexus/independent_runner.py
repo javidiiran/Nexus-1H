@@ -2175,7 +2175,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_trend_alignment", "waiting_for_asset_1h_trend_alignment",
-            "waiting_for_final_btc_gate",
+            "waiting_for_asset_4h_trend_alignment", "waiting_for_final_btc_gate",
             "waiting_for_btc_1h_direction", "waiting_for_two_post_trigger_confirmations",
             "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
@@ -2209,6 +2209,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "btc_1h_gate_active": bool(btc_gate.get("active")),
                 "btc_1h_gate_direction": btc_gate.get("direction"),
                 "asset_1h_trend_aligned": plan.get("asset_1h_trend_aligned"),
+                "asset_4h_trend_aligned": plan.get("asset_4h_trend_aligned"),
                 "asset_4h_context_supports_direction": plan.get("four_hour_context_supports_direction"),
                 "btc_direction_matches": bool(
                     (btc_gate.get("direction") == "bullish" and
