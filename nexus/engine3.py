@@ -8,6 +8,7 @@ from typing import Any
 from .engine1 import _closed_candles, _ema, _atr, _macd, _rsi, _bollinger, _dmi_adx, _structure
 from .market_data import KrakenPublicClient
 from .fatigue_guard import evaluate_hourly_fatigue
+from .engine2 import _classify_level_position
 
 SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
 LEVERAGE = 10.0
@@ -693,6 +694,27 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     if m15_atr is None or h1_atr is None or m15_atr <= 0 or h1_atr <= 0:
         result.update({"status": "insufficient_data", "reason": "15M/1H ATR is unavailable."})
         return result
+
+    # Re-evaluate the level lifecycle on the newest closed 1H candles at Motor 3.
+    # This catches a counter-correction that began after Motor 2's last snapshot.
+    swing_setup = candidate.get("swing_setup") or {}
+    if (isinstance(swing_setup, dict)
+            and swing_setup.get("price_box_atr_timeframe") == "1h"):
+        try:
+            level_low = float(swing_setup.get("allowed_price_box_low"))
+            level_high = float(swing_setup.get("allowed_price_box_high"))
+        except (TypeError, ValueError, OverflowError):
+            level_low = level_high = None
+        if level_low is not None and level_high is not None:
+            level_position = _classify_level_position(
+                h1, float(h1[-1]["close"]), str(direction), level_low, level_high, h1_atr
+            )
+            result["level_position"] = level_position
+            result["level_position_reference_price"] = float(h1[-1]["close"])
+            result["swing_setup"] = dict(swing_setup)
+            result["swing_setup"]["atr"] = h1_atr
+            result["swing_setup"]["level_position"] = level_position
+            result["swing_setup"]["price_position"] = level_position.get("state")
 
     stop, stop_level = _recent_15m_protective_stop(m15, side)
     # Choose the closest meaningful 15M pullback reference: a fresh OB midpoint,
