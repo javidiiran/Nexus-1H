@@ -2212,8 +2212,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_price = prices.get(str(plan.get("symbol") or "").upper())
         zone = plan.get("entry_zone") or {}
         published = dict(plan)
-        published["swing_setup"] = dict(candidate.get("swing_setup") or {})
-        published["level_position"] = dict(published["swing_setup"].get("level_position") or {})
+        published["swing_setup"] = dict(plan.get("swing_setup") or candidate.get("swing_setup") or {})
+        published["level_position"] = dict(
+            plan.get("level_position") or published["swing_setup"].get("level_position") or {}
+        )
         published["level_position_fa"] = {
             "inside_box_range": "داخل باکس سطح؛ رنج",
             "inside_box_directional_start": "داخل باکس سطح؛ آغاز حرکت هم‌جهت",
