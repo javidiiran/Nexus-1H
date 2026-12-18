@@ -21,7 +21,8 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine, _hourly_swing_zone, _hourly_candles, _number
+from .engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _hourly_candles, _number,
+                     _e2_atr, _classify_level_position, MAX_FAVORABLE_LEVEL_EXTENSION_ATR)
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
@@ -597,10 +598,9 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{source_key}|{item.get('direction', '')}"
 
 def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
-    """Return whether a live quote remains inside the candidate's immutable multi-day 1h swing box."""
+    """True for the level and a fresh early aligned departure; false for wrong-side/late/correcting prices."""
     setup = candidate.get("swing_setup") or {}
-    if (not isinstance(setup, dict)
-            or setup.get("price_box_atr_timeframe") != "1h"):
+    if not isinstance(setup, dict) or setup.get("price_box_atr_timeframe") != "1h":
         return None
     try:
         price = float(live_price)
@@ -608,11 +608,25 @@ def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> b
         high = float(setup.get("allowed_price_box_high"))
     except (TypeError, ValueError, OverflowError):
         return None
-    if not all(isfinite(value) for value in (price, low, high)):
-        return None
-    if low > high:
+    if not all(isfinite(value) for value in (price, low, high)) or low > high:
         return False
-    return low <= price <= high
+    direction = str(candidate.get("direction") or "").lower()
+    if direction == "bullish" and price < low:
+        return False
+    if direction == "bearish" and price > high:
+        return False
+    extension = max(0.0, (price-high)/float(setup.get("atr") or 0.0)
+                    if direction == "bullish" and _number(setup.get("atr")) and float(setup.get("atr")) > 0
+                    else (low-price)/float(setup.get("atr"))
+                    if direction == "bearish" and _number(setup.get("atr")) and float(setup.get("atr")) > 0
+                    else 0.0)
+    if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
+        return False
+    if extension > 0:
+        position = setup.get("level_position") or {}
+        return bool(position.get("moving_toward_signal") is True
+                    and position.get("state") not in ("counter_correction", "overextended"))
+    return True
 
 
 def _signal_key(item: dict[str, Any]) -> str:
@@ -881,12 +895,27 @@ def _swing_persistence_setup(
             "average_rejection_atr": zone.get("average_rejection_atr"),
             "market_indicators": zone.get("market_indicators"),
         })
-    if not float(stored_low) <= float(price) <= float(stored_high):
+    candles = _hourly_candles(asset)
+    atr = _e2_atr(candles, 14) if len(candles) >= 80 else _number(stored.get("atr"))
+    if atr is None or atr <= 0:
+        if float(stored_low) <= float(price) <= float(stored_high):
+            stored.update({"qualified": True, "current_price": float(price),
+                           "price_check_status": "inside_original_1h_level",
+                           "level_position": {"state": "inside_box_range", "eligible": True}})
+            return stored
+        return None
+    position = _classify_level_position(
+        candles, float(price), direction, float(stored_low), float(stored_high), float(atr)
+    )
+    if not position.get("eligible"):
         return None
     stored.update({
-        "qualified": True, "current_price": float(price),
-        "price_box_rule": "fixed_admission_multi_day_1h_swing_box_until_live_price_exit",
-        "price_check_status": "inside_original_1h_swing_box",
+        "qualified": True, "current_price": float(price), "atr": float(atr),
+        "distance_atr": position.get("distance_atr"),
+        "price_position": position.get("state"), "level_position": position,
+        "max_favorable_extension_atr": MAX_FAVORABLE_LEVEL_EXTENSION_ATR,
+        "price_box_rule": "immutable_1h_level_with_early_directional_departure_window",
+        "price_check_status": position.get("state"),
     })
     return stored
 
@@ -1919,14 +1948,32 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_price = prices.get(symbol.upper())
         plan["live_price"] = live_price
         direction = str(candidate.get("direction") or "")
+        plan["swing_setup"] = dict(candidate.get("swing_setup") or {})
+        plan["level_position"] = dict(plan["swing_setup"].get("level_position") or {})
+        plan["level_position_fa"] = {
+            "inside_box_range": "داخل باکس سطح؛ رنج",
+            "inside_box_directional_start": "داخل باکس سطح؛ آغاز حرکت هم‌جهت",
+            "initial_directional_move": "خروج اولیه/حرکت آغازین هم‌جهت",
+            "early_directional_exit": "خروج اولیه تأییدشده در جهت سیگنال",
+            "counter_correction": "اصلاح خلاف جهت پس از خروج",
+            "overextended": "بیش‌ازحد دور از سطح",
+        }.get(plan["level_position"].get("state"), "موقعیت سطح نامشخص")
         swing_box_status = _candidate_swing_box_status(candidate, live_price)
-        plan["live_price_inside_swing_box"] = swing_box_status
+        plan["live_price_inside_swing_box"] = (
+            True if swing_box_status is True and plan["level_position"].get("state", "").startswith("inside_box")
+            else False if swing_box_status is False else None
+        )
+        plan["live_price_in_level_entry_window"] = swing_box_status
         plan["swing_box_active"] = swing_box_status
         if swing_box_status is False:
+            position_state = plan["level_position"].get("state")
+            reason = ("قیمت بیش از حد از سطح فاصله گرفته است؛ ورود دیرهنگام حذف شد."
+                      if position_state == "overextended" else
+                      "حرکت وارد اصلاح خلاف جهت شده یا خروج هم‌جهت معتبر نیست؛ نامزد حذف شد.")
             plan.update({
-                "status": "invalidated", "signal_gate_status": "swing_box_exit",
-                "plan_status": "swing_box_exit",
-                "reason": "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد فوراً از پایش فعال موتور سوم حذف شد.",
+                "status": "invalidated", "signal_gate_status": "level_departure_invalid",
+                "plan_status": "level_departure_invalid",
+                "reason": reason,
             })
             window = candidate_windows.get(candidate_id) or {}
             window.pop("pending_15m_trigger", None)
@@ -1934,8 +1981,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows.pop(candidate_id, None)
             resolved[candidate_id] = {
                 "symbol": symbol, "direction": direction,
-                "reason": "swing_box_exit", "resolved_at": utc_now().isoformat(),
-                "swing_setup": dict(candidate.get("swing_setup") or {}),
+                "reason": "level_departure_invalid", "resolved_at": utc_now().isoformat(),
+                "live_price": live_price, "swing_setup": dict(candidate.get("swing_setup") or {}),
             }
             continue
         if plan.get("asset_1h_trend_aligned") is False:
