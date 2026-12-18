@@ -1981,6 +1981,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
+            "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {},
             "signal_at": utc_now().isoformat(),
             "signal_at_tehran": utc_now().astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
             "live_price": live_price,
