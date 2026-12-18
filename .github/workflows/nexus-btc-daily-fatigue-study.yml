@@ -14,7 +14,7 @@ concurrency:
 jobs:
   study:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,7 +22,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Compare BTC 1H fatigue with aligned coin exhaustion over 7 days
+      - name: Compare BTC 1H fatigue with aligned coins across the live Kraken universe over 7 days
         run: python scripts/study_btc_daily_fatigue.py
       - name: Upload BTC daily fatigue study
         uses: actions/upload-artifact@v4
