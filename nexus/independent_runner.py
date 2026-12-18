@@ -364,8 +364,8 @@ def _dispatch_engine2_refill(
     payload = {"ref": "main"}
     if force_reselect:
         payload["inputs"] = {"force_reselect": "true"}
-    # Engine 2 is a persistent consumer. Avoid duplicate workflow dispatches;
-    # it reads the newest Engine 1 snapshot on its next ten-minute polling tick.
+    # Engine 2 runs once per handoff. If an active pass began before this
+    # Engine 1 snapshot, queue one follow-up so the newest package is not skipped.
     try:
         active_response = requests.get(
             f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/runs",
@@ -390,10 +390,12 @@ def _dispatch_engine2_refill(
                 print("engine1: an Engine 2 pass is already queued and will consume the newest snapshot.", flush=True)
                 return True
             source_at = parse_time(source_generated_at)
-            newest_started = max(
-                (parse_time(run.get("run_started_at") or run.get("created_at")) for run in active_runs),
-                default=None,
-            )
+            started_times = [
+                parse_time(run.get("run_started_at") or run.get("created_at"))
+                for run in active_runs
+            ]
+            started_times = [stamp for stamp in started_times if stamp is not None]
+            newest_started = max(started_times) if started_times else None
             if source_at is None or newest_started is None or newest_started >= source_at:
                 print("engine1: an Engine 2 pass started after the current snapshot and will consume it.", flush=True)
                 return True
@@ -833,7 +835,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "",
     ]
     if not gate.get("active"):
-        lines.append("پذیرش نامزد جدید متوقف است؛ جهت یا مرحلهٔ روند یک‌ساعته BTC فعلاً مجوز انتخاب تازه نمی‌دهد.")
+        lines.append("پذیرش نامزد جدید متوقف است؛ جهت صعودی/نزولی یک‌ساعته BTC معتبر نیست یا داده آن قدیمی است. مرحله روند صرفاً اطلاعاتی است.")
         lines.append("نامزدهای قبلی فقط تا وقتی جهت یک‌ساعته BTC ثابت است و قیمت داخل همان باکس اصلی حمایت/مقاومت یک‌ساعته باقی مانده حفظ می‌شوند؛ فیلترهای انتخاب مجدد روی آن‌ها اعمال نمی‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
