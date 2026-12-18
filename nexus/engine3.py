@@ -800,7 +800,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
 
     # SL/TP, reward-risk, live-price geometry and 1H trend remain report
     # diagnostics only. The only technical signal sequence is 15M trigger,
-    # then 5M alignment, then 1M MACD; BTC daily direction is checked by runner.
+    # then 5M trigger, then 1M directional alignment; BTC 1H direction is checked by runner.
     result["structural_diagnostics"] = {
         "protective_stop_available": stop is not None and stop_level is not None,
         "positive_structural_risk": risk is not None and risk > 0,
@@ -812,7 +812,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
                        "reason": "منتظر وقوع تریگر ۱۵ دقیقه‌ای؛ حد ضرر و اهداف صرفاً اطلاعات برنامه‌ریزی هستند."})
     elif not align5["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_alignment",
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_trigger",
                        "reason": "تریگر ۱۵ دقیقه رخ داده؛ در انتظار هم‌جهتی ۵ دقیقه در مهلت سبد یک‌ساعته."})
     elif not macd1["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_trend_alignment",
@@ -820,7 +820,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت روزانه BTC باقی است."})
+                       "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت یک‌ساعته BTC باقی است."})
 
     # The rolling 15M trigger -> 5M alignment -> 1M MACD sequence is
     # the sole technical entry confirmation. Do not run or require the legacy
@@ -839,7 +839,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_5m_alignment",
+            "signal_gate_status": "waiting_for_5m_trigger",
             "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار هم‌جهتی ۵ دقیقه در هفت کندل بسته‌شده اخیر.",
         })
     elif not macd1.get("confirmed"):
