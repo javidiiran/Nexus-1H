@@ -1864,6 +1864,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate_window = candidate_windows.get(candidate_id) or {}
         if plan.get("direction") != candidate.get("direction"):
             continue
+        fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
+        if fatigue_guard.get("blocked") is True:
+            plan.update({
+                "status": "blocked_fatigue",
+                "signal_gate_status": "hourly_fatigue_guard_blocked",
+                "plan_status": "hourly_fatigue_or_reversal_detected",
+                "reason": "محافظ خستگی/برگشت یک‌ساعته در آخرین بررسی موتور سوم فعال است؛ صدور سیگنال ممنوع شد.",
+            })
+            continue
         if plan.get("status") == "invalidated":
             resolved[candidate_id] = {
                 "symbol": symbol, "direction": candidate.get("direction"),
