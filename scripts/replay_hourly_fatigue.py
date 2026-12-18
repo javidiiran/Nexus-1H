@@ -115,7 +115,7 @@ def main():
                 "blocked":bool(result.get("blocked")),
                 "reversal_confirmed":bool(result.get("reversal_confirmed")),
                 "rsi14":result.get("rsi14"),
-                "extension_atr":result.get("extension_atr"),
+                "extension_atr":result.get("extension_atr_diagnostic_only"),
                 "components":json.dumps(result.get("components",{}),sort_keys=True),
                 **{f"next6_{k}":v for k,v in metrics(future6).items()},
                 **{f"next12_{k}":v for k,v in metrics(future12).items()},
@@ -144,7 +144,7 @@ def main():
                              "blocked_bars":0,"first_block_utc":None,"first_block_score":None})
     out=Path("artifacts/hourly-fatigue-replay")
     out.mkdir(parents=True,exist_ok=True)
-    for name, rows in (("coin_summary.csv",coin_out),("bar_replay.csv",bars_out)):
+    raw_out = [{"symbol": symbol, **row} for symbol in SYMBOLS for row in normalize(candles.get(symbol, []))]\n    for name, rows in (("raw_ohlcv.csv",raw_out),("coin_summary.csv",coin_out),("bar_replay.csv",bars_out)):
         if rows:
             with (out/name).open("w",newline="",encoding="utf-8") as f:
                 w=csv.DictWriter(f,fieldnames=list(rows[0].keys()))
@@ -166,7 +166,7 @@ def main():
         "fatigue_method":"directional_convergent_exhaustion_v2_closed_1h",
         "thresholds":{"convergent_block_score":55,"minimum_independent_evidence_groups":2,"confirmed_reversal":"independent block","ema_extension":"diagnostic only"},
         "coin_summary":coin_out,
-        "limitations":[
+        "raw_ohlcv_export":"raw_ohlcv.csv contains the same fixed-universe historical OHLCV used for reproducible offline threshold tuning.",\n        "limitations":[
             "Only the fixed 50-symbol comparison universe is tested, not every Kraken contract.",
             "Bullish context proxy is positive 12h close change with non-falling EMA20; this approximates the live 1H direction gate.",
             "The score is replayed causally on each closed candle using only candles available at that time.",
