@@ -431,32 +431,26 @@ class FinalSignalGeometryTests(unittest.TestCase):
         self.assertTrue(geometry["valid"], geometry)
         self.assertLess(geometry["nearest_target_reward_risk"], 1.0)
 
-    def test_signal_geometry_reports_crossed_stop_without_vetoing_signal(self):
+    def test_signal_geometry_rejects_crossed_stop(self):
         geometry = runner._final_signal_geometry(
             {"stop_loss": 98.0, "targets": {"tp1": 105.0}},
             100.0,
             "bearish",
         )
-        self.assertTrue(geometry["valid"], geometry)
-        self.assertIsNone(geometry["stop_loss"])
-        self.assertFalse(geometry["protective_stop_available"])
-        self.assertEqual(geometry["targets"], {})
+        self.assertFalse(geometry["valid"], geometry)
+        self.assertIn("حد ضرر معتبر", geometry["reason"])
 
-    def test_signal_geometry_reports_missing_target_without_vetoing_signal(self):
+    def test_signal_geometry_rejects_missing_structural_target(self):
         geometry = runner._final_signal_geometry(
             {"stop_loss": 98.0, "targets": {}}, 100.0, "bullish"
         )
-        self.assertTrue(geometry["valid"], geometry)
-        self.assertTrue(geometry["protective_stop_available"])
-        self.assertEqual(geometry["targets"], {})
-        self.assertFalse(geometry["structural_target_available"])
-        self.assertIsNone(geometry["nearest_target_reward_risk"])
+        self.assertFalse(geometry["valid"], geometry)
+        self.assertIn("هدف ساختاری معتبر", geometry["reason"])
         no_levels = runner._final_signal_geometry(
             {"stop_loss": None, "targets": {}}, 100.0, "bullish"
         )
-        self.assertTrue(no_levels["valid"], no_levels)
-        self.assertIsNone(no_levels["stop_loss"])
-        self.assertEqual(no_levels["targets"], {})
+        self.assertFalse(no_levels["valid"], no_levels)
+        self.assertIn("حد ضرر معتبر", no_levels["reason"])
 
     def test_signal_is_allowed_when_leveraged_stop_risk_exceeds_thirty_percent(self):
         geometry = runner._final_signal_geometry(
