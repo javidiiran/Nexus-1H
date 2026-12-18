@@ -89,7 +89,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("پهنای بازار: صعودی 70", report)
         self.assertIn("بیت‌کوین (BTC)", report)
         self.assertIn("طلا (XAUT)", report)
-        self.assertIn("🟢 PF_BUYUSD | امتیاز: 88.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
+        self.assertIn("🟢 PF_BUYUSD | امتیاز: 88.0 | خستگی ۱H: نامشخص | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
         self.assertNotIn("PF_SELLUSD", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("Technical Rating ALL", report)
@@ -305,7 +305,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("وضعیت: خطای دریافت داده از Kraken", fetch_failed)
         self.assertIn("داده کندل از Kraken دریافت نشد", fetch_failed)
         self.assertIn("ورود بهینه اولیه", entry)
-        self.assertIn("🟢 PF_WAIT1USD | امتیاز: 77.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
+        self.assertIn("🟢 PF_WAIT1USD | امتیاز: 77.0 | خستگی ۱H: نامشخص | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", entry)
         self.assertNotIn("5m=صعودی", entry)
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
@@ -366,8 +366,8 @@ class TelegramReportTests(unittest.TestCase):
             }},
         }
         report = build_engine1_report(context, six_tf)
-        self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +1.50% | رشد ساعتی: +0.40%", report)
-        self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -0.80% | رشد ساعتی: -0.20%", report)
+        self.assertIn("🟢 PF_XBTUSD | خستگی ۱H: نامشخص | رشد روزانه: +1.50% | رشد ساعتی: +0.40%", report)
+        self.assertIn("🔴 PF_XAUTUSD | خستگی ۱H: نامشخص | رشد روزانه: -0.80% | رشد ساعتی: -0.20%", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]:", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
         self.assertNotIn("5m=صعودی", report)
