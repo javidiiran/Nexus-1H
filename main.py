@@ -77,6 +77,10 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     dots = format_six_alignment_line(item, six_tf)
     score = item.get("score")
     score_text = f" | امتیاز: {float(score):.1f}" if isinstance(score, (int, float)) else ""
+    fatigue = item.get("hourly_fatigue_guard") or {}
+    fatigue_score = fatigue.get("score")
+    fatigue_status = {"healthy": "سالم", "caution": "احتیاط", "blocked": "مسدود", "unknown": "نامشخص"}.get(fatigue.get("status"), "نامشخص")
+    fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else " | خستگی ۱H: نامشخص")
     components = item.get("components") or {}
     daily_points = components.get("daily_adx_er_and_directional_movement_25pct")
     daily_points_text = (f" | امتیاز ADX+ER و حرکت هم‌جهت روزانه: {float(daily_points):.1f}/25"
@@ -88,7 +92,7 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
         "pullback_reversal_from_favourable_hourly_zone": "برگشت از کف/سقف ساعتی",
     }.get(setup_type)
     setup_text = f" | وضعیت ستاپ: {setup_fa}" if setup_fa else ""
-    return (f"{priority_badges}{circle} {symbol}{score_text}{daily_points_text}{setup_text} | رشد روزانه: {pct(day_change)} | "
+    return (f"{priority_badges}{circle} {symbol}{score_text}{fatigue_text}{daily_points_text}{setup_text} | رشد روزانه: {pct(day_change)} | "
             f"رشد ساعتی: {pct(hour_change)} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 
