@@ -816,9 +816,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "four_hour_context_supports_direction": four_hour_context_supports_direction,
     })
 
-    # SL/TP, reward-risk, live-price geometry and 1H trend remain report
-    # diagnostics only. The only technical signal sequence is 15M trigger,
-    # then 5M trigger, then 1M directional alignment; BTC 1H direction is checked by runner.
+    # Structural SL/TP are calculated from 15M swing and 1H levels; Engine 3
+    # requires them at final issuance. The technical sequence remains 15M trigger,
+    # 5M trigger and 1M directional alignment; the runner rechecks BTC 1H direction.
     result["structural_diagnostics"] = {
         "protective_stop_available": stop is not None and stop_level is not None,
         "positive_structural_risk": risk is not None and risk > 0,
