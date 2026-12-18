@@ -1305,7 +1305,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
 def _final_signal_geometry(
     plan: dict[str, Any], live_price: float | None, direction: str
 ) -> dict[str, Any]:
-    """Calculate optional SL/TP diagnostics without adding signal veto conditions."""
+    """Require a valid 15M structural stop and at least one intact 1H target for final issuance."""
     if (not isinstance(live_price, (int, float)) or isinstance(live_price, bool)
             or not isfinite(float(live_price)) or live_price <= 0):
         return {"valid": False, "reason": "قیمت زنده معتبر برای ورود نهایی در دسترس نیست."}
