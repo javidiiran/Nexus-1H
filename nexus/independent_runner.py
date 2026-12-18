@@ -626,7 +626,11 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
-    _publish_btc_lifecycle_transition(context, state, token, repository)
+    try:
+        _publish_btc_lifecycle_transition(context, state, token, repository)
+    except Exception as exc:
+        # Display-only BTC reporting must never interrupt Engine 1 publication or Engine 2 dispatch.
+        print(f"BTC lifecycle reporting isolated: {type(exc).__name__}: {exc}", flush=True)
     state.update({
         "last_btc_summary": summary,
         "automatic_signal_reports_unchanged": True,
