@@ -523,7 +523,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         rejects.append(zone.get("reason") or "no_1h_price_area")
 
 
-    # Score the opportunity only after both location and early-turn evidence.
+    # Location is a hard admission requirement; closed 1H turn evidence
+    # contributes to ranking so the discovery remains score-based, not brittle.
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {}, "4h": {},
     }
