@@ -45,16 +45,18 @@ class EngineHandoffTests(unittest.TestCase):
                 "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 60 * 60 * 1000,
             }}}},
             "assets": {"PF_TESTUSD": {
-                "symbol": "PF_TESTUSD", "last_price": price,
+                "symbol": "PF_TESTUSD", "data_status": "ok", "last_price": price,
                 "daily_trend": {"direction": "bullish"},
-                "timeframes": {"1h": {
-                    "atr14": atr, "direction": "bullish",
-                    "structure": {"swing": {
-                        "trend_state": "higher_highs_higher_lows",
-                        "latest_swing_low": 100.0, "latest_swing_high": 104.0,
-                        "swing_low_age_bars": swing_low_age, "swing_high_age_bars": 1,
-                    }},
-                }},
+                "timeframes": {
+                    "1h": {"status": "ok", "atr14": atr, "direction": "bullish",
+                        "structure": {"swing": {
+                            "trend_state": "higher_highs_higher_lows",
+                            "latest_swing_low": 100.0, "latest_swing_high": 104.0,
+                            "swing_low_age_bars": swing_low_age, "swing_high_age_bars": 1,
+                        }},
+                    },
+                    "4h": {"status": "ok", "direction": "bullish"},
+                },
                 "technical_rating": {
                     "ratings": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                 "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL"},
