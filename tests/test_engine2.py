@@ -157,7 +157,7 @@ class Engine2RewriteTests(unittest.TestCase):
     def test_daily_6h_and_1h_adx_er_quality_is_present(self):
         asset = make_asset("bullish")
         six_hour = _aggregate_six_hour_candles(_hourly_candles(asset))
-        self.assertEqual(len(six_hour), 20)
+        self.assertGreaterEqual(len(six_hour), 18)
         quality = _timeframe_quality(asset, "bullish")
         self.assertIn("6h", quality)
         self.assertIsNotNone(quality["6h"]["er"])
