@@ -31,11 +31,14 @@ def normalize(raw, interval):
 
 def main():
     client=KrakenPublicClient(timeout=25,workers=8)
-    # Both BTC regime and BTC fatigue are evaluated strictly on closed 1H candles.
+    # Match Engine 1: use the live Kraken eligible crypto-perpetual universe.
+    tickers=client.get_perpetual_tickers()
+    symbols=sorted({str(x.get("symbol","")).upper() for x in tickers if x.get("symbol") and str(x.get("symbol","")).upper()!="PF_XBTUSD"})
+    # BTC regime and fatigue are evaluated strictly on closed 1H candles.
     hourly, hf=client.get_many_1h(["PF_XBTUSD"],lookback_hours=24*35)
-    assets, af=client.get_many_1h(SYMBOLS,lookback_hours=24*35)
+    assets, af=client.get_many_1h(symbols,lookback_hours=24*35)
     btc1=normalize(hourly.get("PF_XBTUSD",[]),HOUR)
-    asset_rows={s:normalize(assets.get(s,[]),HOUR) for s in SYMBOLS}
+    asset_rows={sym:normalize(assets.get(sym,[]),HOUR) for sym in symbols}
     if len(btc1)<250: raise RuntimeError(f"BTC 1H history insufficient: {len(btc1)}")
     eval_after=int(datetime.now(timezone.utc).timestamp()*1000)-7*24*HOUR
     aligned_rows=[]
@@ -79,7 +82,9 @@ def main():
     def med(rows,key): return round(statistics.median([x[key] for x in rows]),3) if rows else None
     summary={
       "study":"BTC 1H fatigue global gate vs per-coin aligned 1H fatigue",
-      "generated_at_utc":datetime.now(timezone.utc).isoformat(),"universe":len(SYMBOLS),
+      "generated_at_utc":datetime.now(timezone.utc).isoformat(),"universe":len(symbols),
+      "fetch_failures":{"btc_1h":hf,"assets_1h":af},
+      "symbols_with_data":sum(bool(v) for v in asset_rows.values()),
       "btc_1h_bars":len(btc1),"evaluation_days":7,
       "hourly_market_observations":len(active),"btc_1h_fatigue_gate_observations":len(gated),
       "btc_1h_gate_rate":round(len(gated)/len(active),4) if active else None,
@@ -89,7 +94,7 @@ def main():
       "median_next12_favorable_atr_when_gate_off":med(open_rows,"median_next12_favorable_atr"),
       "median_next12_adverse_atr_when_gate_on":med(gated,"median_next12_adverse_atr"),
       "median_next12_adverse_atr_when_gate_off":med(open_rows,"median_next12_adverse_atr"),
-      "limitations":["The fixed 50-symbol universe is a proxy for the scanner's candidate universe; other Engine 2 filters are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's 1H candles only when its production 1H regime agrees with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
+      "limitations":["The universe is dynamically sourced from Kraken eligible crypto perpetuals, matching Engine 1; other Engine 2 eligibility filters and top-20 selection are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's 1H candles only when its production 1H regime agrees with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
     }
     out=Path("artifacts/btc-1h-fatigue-study"); out.mkdir(parents=True,exist_ok=True)
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
