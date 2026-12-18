@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/study_btc_daily_fatigue.py"
+      - "nexus/fatigue_guard.py"
       - ".github/workflows/nexus-btc-daily-fatigue-study.yml"
 permissions:
   contents: read
