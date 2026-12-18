@@ -1035,6 +1035,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
             }, "engine2-sha"),
             ({"events": []}, "archive-sha"),
+            ({"events": []}, "pending-sha"),
         ]):
             run_engine3_cycle("token", "owner/repo")
         planner_class.assert_not_called()
@@ -1082,6 +1083,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"events": []}, "pending-sha"),
+            ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}, "candidate_windows": {}}, "state-sha"),
             ]):
                 run_engine3_cycle("token", "owner/repo")
@@ -1125,6 +1128,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": False, "direction": None, "stage": "range"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"events": []}, "pending-sha"),
+            ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}}, "state-sha"),
             ],
         ):
@@ -1168,6 +1173,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True, "selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"events": []}, "pending-sha"),
+            ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {"resolved-1": {
                     "symbol": "PF_TESTUSD", "direction": "bullish",
                     "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
@@ -1232,6 +1239,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "source_engine1_fresh": True, "selected_top_20": [candidate],
               "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": [archived]}, "archive"),
+            ({"events": []}, "pending"),
             ({"resolved_candidates": {"archived-signal-1": {
                 "symbol": "PF_TESTUSD", "direction": "bullish",
                 "reason": "signal_issued", "resolved_at": now.isoformat(),
@@ -1264,6 +1272,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
         ]):
             with patch("nexus.independent_runner.EntryTradePlanner") as planner:
                 run_engine3_cycle("token", "owner/repo")
@@ -1310,6 +1319,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "selected_top_20": [current],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {
                 old_id: old_window,
                 "still-selected": {"first_seen_at": now.isoformat(),
@@ -1360,6 +1370,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "selected_top_20": [current],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {
                 "reused-id": old_window,
             }}, "state"),
@@ -1407,6 +1418,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "selected_top_20": [],
               "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {
                 "retained-window": window,
             }}, "state"),
@@ -1434,7 +1446,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"selected_top_20": [], "generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True}, "engine2-sha"),
-                ({"events": [pending]}, "archive-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"events": [pending]}, "pending-sha"),
                 ({"resolved_candidates": {}, "candidate_windows": {
                     "old-window": {"expires_at": datetime.now(timezone.utc).timestamp() + 3600,
                                    "pending_15m_trigger": {"direction": "bullish"}}
@@ -1445,6 +1458,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_called_once()
         self.assertEqual(pending["delivery_status"], "delivered")
         self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == runner.ENGINE3_PENDING_DELIVERY_PATH for call in save.call_args_list))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1483,6 +1497,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
                 ({"events": [recent_event]}, "archive"),
+                ({"events": []}, "pending"),
                 ({"events": [recent_event]}, "archive-current"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
@@ -1536,6 +1551,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
                 ({"events": [recent_event]}, "archive"),
+                ({"events": []}, "pending"),
                 ({"events": [recent_event]}, "archive-current"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
@@ -1598,6 +1614,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
+                    ({"events": []}, "pending-sha"),
+                ({"events": []}, "pending-sha"),
+            ({"events": []}, "pending-sha"),
                     ({"events": []}, "archive-current"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
@@ -1635,15 +1654,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["technical_confirmations_complete"])
         self.assertIn("سیگنال در آرشیو ثبت شده", status_docs[-1]["plans"][0]["signal_gate_reason"])
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
-        self.assertEqual(len(archived_calls), 2)
-        self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
-        self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
-        archive_writes = [
-            kwargs for path, kwargs in save_options
-            if path == "data/engine3_signal_archive.json"
-        ]
-        self.assertEqual(len(archive_writes), 2)
+        self.assertEqual(len(archived_calls), 1)
+        archived_event = archived_calls[0]["events"][0]
+        self.assertEqual(set(archived_event), {"symbol", "direction", "signal_at", "signal_price", "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h"})
+        self.assertEqual(archived_event["signal_price"], 100.0)
+        self.assertTrue(all(archived_event[key] is None for key in ("price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h")))
+        archive_writes = [kwargs for path, kwargs in save_options if path == "data/engine3_signal_archive.json"]
+        self.assertEqual(len(archive_writes), 1)
         self.assertTrue(all(kwargs.get("compress") is True for kwargs in archive_writes))
+        self.assertTrue(any(path == runner.ENGINE3_PENDING_DELIVERY_PATH for path, _ in snapshots))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1673,6 +1692,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "source_engine1_generated_at": now.isoformat(),
               "source_engine1_fresh": True, "selected_top_20": [candidate]}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {
                 "rolling-seven-bars": {
                     "first_seen_at": (now - timedelta(hours=2)).isoformat(),
@@ -1725,6 +1745,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2"),
                 ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
@@ -1771,12 +1792,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
             events, "token", "owner/repo", "archive-cleared-marker"
         )
         self.assertEqual(delivered, 1)
-        self.assertEqual(events[0]["delivery_status"], "delivered")
-        self.assertIsNotNone(events[0]["delivered_at"])
+        self.assertEqual(events, [])
         self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], runner.ENGINE3_PENDING_DELIVERY_PATH)
         self.assertTrue(save.call_args.kwargs["compress"])
-        self.assertEqual(save.call_args.args[1]["cleared_at"], "archive-cleared-marker")
 
 
     def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
@@ -1894,6 +1914,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "source_engine1_fresh": True, "selected_top_20": [candidate],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
             ({"events": []}, "archive-current"),
             ({"resolved_candidates": {}}, "state"),
         ]):
