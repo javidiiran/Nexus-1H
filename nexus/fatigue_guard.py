@@ -112,7 +112,10 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
     reversal_votes = sum((below_ema, adverse_momentum, rsi_turn, macd_cross))
     reversal = bool(below_ema and reversal_votes >= 3)
     evidence_groups = sum(groups.values())
-    blocked = bool(reversal or (score >= 55 and evidence_groups >= 2))
+    # A reversal vote alone is too noisy in one-week full-universe replay.
+    # Require convergent fatigue score plus independent evidence groups;
+    # reversal remains diagnostic and can reinforce the explanation only.
+    blocked = bool(score >= 55 and evidence_groups >= 2)
     extension = ((last["close"] - ema20) / atr if direction == "bullish" else (ema20 - last["close"]) / atr)
     return {
         "status": "blocked" if blocked else "caution" if score >= 35 else "healthy",
@@ -123,6 +126,6 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
         "macd_histogram_3h_ago": hist[-4], "ema20": ema20, "atr14": atr,
         "extension_atr_diagnostic_only": round(extension, 3),
         "cmf20": round(cmf, 4) if cmf is not None else None, "reversal_votes": reversal_votes,
-        "reason": "hourly_reversal_confirmed" if reversal else "multi_signal_hourly_fatigue" if blocked else None,
-        "method": "directional_convergent_exhaustion_v2_closed_1h",
+        "reason": "multi_signal_hourly_fatigue_with_reversal_confirmation" if blocked and reversal else "multi_signal_hourly_fatigue" if blocked else None,
+        "method": "directional_convergent_exhaustion_v3_closed_1h",
     }
