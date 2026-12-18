@@ -1673,53 +1673,62 @@ def _update_signal_archive_price_checkpoints(
     archive_events: list[dict[str, Any]], client: KrakenPublicClient,
     token: str, repository: str, cleared_at: str | None = None,
 ) -> bool:
-    """Capture the first available ticker price at or after +1h/+6h/+12h/+24h."""
+    """Use 1M historical candles to capture the first closed price after each horizon."""
     checkpoints = ((3600, "price_after_1h"), (21600, "price_after_6h"),
                    (43200, "price_after_12h"), (86400, "price_after_24h"))
     now = utc_now()
+    now_ms = int(now.timestamp() * 1000)
     cleared_time = parse_time(cleared_at)
-    due_symbols = set()
+    due_by_symbol: dict[str, list[tuple[dict[str, Any], float, str]]] = {}
     for event in archive_events:
         # Legacy rich records remain untouched; checkpoints apply only to new compact records.
         if event.get("candidate_id") or event.get("signal_id"):
             continue
-        stamp = parse_time(event.get("signal_at"))
+        signal_at = parse_time(event.get("signal_at"))
         symbol = str(event.get("symbol") or "").upper()
-        if stamp is None or not symbol or (cleared_time and stamp <= cleared_time):
+        if signal_at is None or not symbol or (cleared_time and signal_at <= cleared_time):
             continue
-        if any(event.get(field) is None and now.timestamp() >= stamp.timestamp() + seconds
-               for seconds, field in checkpoints):
-            due_symbols.add(symbol)
-    if not due_symbols:
-        return False
-    try:
-        prices = _load_ticker_prices(client, sorted(due_symbols))
-    except Exception as exc:
-        print(f"signal archive price checkpoints unavailable: {type(exc).__name__}: {exc}", flush=True)
-        return False
-    changed = False
-    for event in archive_events:
-        if event.get("candidate_id") or event.get("signal_id"):
-            continue
-        stamp = parse_time(event.get("signal_at"))
-        symbol = str(event.get("symbol") or "").upper()
-        price = prices.get(symbol)
-        if stamp is None or not isinstance(price, (int, float)) or price <= 0:
-            continue
-        if cleared_time and stamp <= cleared_time:
-            continue
-        age = (now - stamp).total_seconds()
         for seconds, field in checkpoints:
-            if event.get(field) is None and age >= seconds:
-                event[field] = float(price)
-                changed = True
-    if changed:
-        save_json(ENGINE3_ARCHIVE_PATH,
-                  {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
-                   **({"cleared_at": cleared_at} if cleared_at else {})},
-                  token, repository, "Update NEXUS final-signal follow-up prices", compress=True)
-    return changed
+            target = signal_at.timestamp() + seconds
+            if event.get(field) is None and target <= now.timestamp() - 60 and now.timestamp() - target <= 48 * 3600:
+                due_by_symbol.setdefault(symbol, []).append((event, target, field))
+    if not due_by_symbol:
+        return False
 
+    changed = False
+    for symbol, due_items in due_by_symbol.items():
+        try:
+            candles = client.get_candles(symbol, "1m", lookback_hours=48)
+        except Exception as exc:
+            print(f"signal archive candles unavailable for {symbol}: {type(exc).__name__}: {exc}", flush=True)
+            continue
+        closed = []
+        for candle in candles:
+            try:
+                stamp = int(float(candle.get("time")))
+                if stamp < 10_000_000_000:
+                    stamp *= 1000
+                price = float(candle.get("close"))
+            except (TypeError, ValueError):
+                continue
+            if price > 0 and stamp + 60_000 <= now_ms:
+                closed.append((stamp, price))
+        closed.sort(key=lambda item: item[0])
+        for event, target, field in due_items:
+            target_ms = int(target * 1000)
+            match = next(((stamp, price) for stamp, price in closed if stamp >= target_ms), None)
+            if match is not None:
+                event[field] = float(match[1])
+                changed = True
+
+    if changed:
+        save_json(
+            ENGINE3_ARCHIVE_PATH,
+            {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
+             **({"cleared_at": cleared_at} if cleared_at else {})},
+            token, repository, "Update NEXUS final-signal follow-up prices", compress=True,
+        )
+    return changed
 
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str,
