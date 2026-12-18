@@ -1349,9 +1349,13 @@ def _final_signal_geometry(
         leverage = 10.0
     margin_loss = risk_pct * float(leverage) if risk_pct is not None else None
 
-    # Missing/crossed SL or missing 1H target is reported as unavailable;
-    # neither is an extra signal gate. Final issuance depends on the staged
-    # 15M -> 5M -> 1M confirmations, matching BTC 1H direction and live price.
+    # Final issuance requires a valid stop beyond the 15M swing and at least
+    # one intact 1H target in the signal direction. RR and leverage exposure
+    # remain diagnostics and do not impose extra thresholds.
+    if stop is None:
+        return {"valid": False, "reason": "حد ضرر معتبر پشت سویینگ ۱۵دقیقه در سمت درست قیمت زنده موجود نیست."}
+    if not targets:
+        return {"valid": False, "reason": "هیچ هدف ساختاری معتبر یک‌ساعته در جهت سیگنال و فراتر از قیمت ورود زنده موجود نیست."}
     return {
         "valid": True, "entry_price": entry, "stop_loss": stop,
         "targets": targets, "risk_distance": risk_distance,
