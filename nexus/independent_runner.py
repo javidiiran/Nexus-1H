@@ -804,13 +804,17 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     market_context = document.get("market_context") or {}
     btc_context = market_context.get("btc") or {}
     xaut_context = (market_context.get("assets") or {}).get("PF_XAUTUSD") or {}
-    from main import format_market_asset_summary, format_btc_regime_report_lines
+    from main import (
+        format_market_asset_summary, format_btc_regime_report_lines,
+        format_final_direction_permission_lines,
+    )
     generated_at = parse_time(document.get("generated_at"))
     generated_at_tehran = (
         generated_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
         if generated_at else "نامشخص"
     )
     lines = [
+        *format_final_direction_permission_lines(gate),
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
         f"آخرین به‌روزرسانی فهرست همین چرخه (تهران): {generated_at_tehran}",
         *format_btc_regime_report_lines(btc_context, include_smc=False),
@@ -818,8 +822,6 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         format_market_asset_summary(BTC_SYMBOL, btc_context),
         "روند طلا / XAUT:",
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
-        f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"جهت مجاز BTC بر پایه روند یک‌ساعته: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         (
             "⏱️ آلارم زمان‌بندی BTC در ۱ساعته: "
             + ("سطح جهت‌دار در حال آزمون است" if (document.get("btc_timing_alarm") or {}).get("near_level") else "هنوز سطح فعال نزدیک قیمت تأیید نشده")
