@@ -129,5 +129,5 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
         "extension_atr_diagnostic_only": round(extension, 3),
         "cmf20": round(cmf, 4) if cmf is not None else None, "reversal_votes": reversal_votes,
         "reason": "multi_signal_hourly_fatigue_with_reversal_confirmation" if blocked and reversal else "multi_signal_hourly_fatigue" if blocked else None,
-        "method": "directional_convergent_exhaustion_v4_closed_1h",
+        "method": "directional_convergent_exhaustion_v5_closed_1h",
     }
