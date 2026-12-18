@@ -398,7 +398,6 @@ def build_entry_report(
         "waiting_for_1m_trend_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی روند یک‌دقیقه",
         "waiting_for_asset_1h_trend_alignment": "منتظر هم‌جهتی روند زنده و طبقه‌بندی‌شده یک‌ساعته ارز",
         "waiting_for_asset_4h_trend_alignment": "منتظر تأیید هم‌جهتی روند چهارساعته ارز",
-        "waiting_for_two_post_trigger_confirmations": "تریگر ۱۵ دقیقه فعال؛ منتظر تریگر ۵ دقیقه و هم‌جهتی روند یک‌دقیقه در سبد یک‌ساعته",
         "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی جهت یک‌ساعته BTC",
         "waiting_for_btc_1h_direction": "سه تأیید فنی کامل؛ منتظر هم‌جهتی جهت یک‌ساعته BTC",
         "waiting_for_valid_live_risk_geometry": "سه تأیید فنی و جهت BTC کامل؛ حد ضرر/هدف ساختاری در قیمت زنده معتبر نیست",
