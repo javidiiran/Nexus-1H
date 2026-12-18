@@ -117,12 +117,12 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
     # A reversal vote alone is too noisy in one-week full-universe replay.
     # Require convergent fatigue score plus independent evidence groups;
     # reversal remains diagnostic and can reinforce the explanation only.
-    blocked = bool(score >= 55 and evidence_groups >= 2)
+    blocked = bool(score >= 60 and evidence_groups >= 2)
     extension = ((last["close"] - ema20) / atr if direction == "bullish" else (ema20 - last["close"]) / atr)
     return {
         "status": "blocked" if blocked else "caution" if score >= 35 else "healthy",
         "score": score, "blocked": blocked, "reversal_confirmed": reversal,
-        "threshold": 55, "minimum_evidence_groups": 2, "evidence_group_count": evidence_groups,
+        "threshold": 60, "minimum_evidence_groups": 2, "evidence_group_count": evidence_groups,
         "evidence_groups": groups, "components": components, "rsi14": round(rsi_now, 2),
         "rsi_3h_change": round(rsi_delta, 2), "macd_histogram": hist[-1],
         "macd_histogram_3h_ago": hist[-4], "ema20": ema20, "atr14": atr,
