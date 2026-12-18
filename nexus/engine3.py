@@ -662,11 +662,28 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     h1_momentum = h1_closes[-1] / h1_closes[-7] - 1.0 if h1_closes[-7] else 0.0
     hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
         h1_e20 < h1_e50 and h1_momentum < 0)
-    h4_direction = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
-    # Engine 3 follows the selected 1H trend. The 4H reading is context only;
-    # it must not veto an otherwise valid 1H + 15M/5M/1M entry sequence.
-    higher_timeframe_ok = bool(hourly_ok)
+    candidate_hourly = candidate.get("hourly") or {}
+    asset_1h_direction = str(
+        candidate_hourly.get("asset_1h_trend_direction") or "unknown"
+    ).lower()
+    h4_direction = str(candidate_hourly.get("four_hour_direction") or "unknown").lower()
+    # Engine 2's fresh Engine 1 snapshot is authoritative for the asset's
+    # classified 1H/4H trends. Recheck both here so an outdated/malformed
+    # candidate can never bypass the scanner's asset-direction agreement.
     four_hour_context_supports_direction = h4_direction == direction
+    asset_1h_context_supports_direction = asset_1h_direction == direction
+    higher_timeframe_ok = bool(
+        asset_1h_context_supports_direction and four_hour_context_supports_direction
+    )
+    if not higher_timeframe_ok:
+        result.update({
+            "status": "invalidated",
+            "signal_gate_status": "asset_trend_alignment_lost",
+            "reason": "روند یک‌ساعته و چهارساعته خود ارز دیگر هر دو هم‌جهت با سیگنال نیستند؛ نامزد از مسیر ورود خارج شد.",
+            "asset_1h_trend_direction": asset_1h_direction,
+            "asset_4h_trend_direction": h4_direction,
+        })
+        return result
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
@@ -1285,10 +1302,10 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "1h_context_diagnostic_only; Engine2 owns asset 1h/4h selection confirmation",
-                "reversal_confirmation": "closed_15m_MACD_histogram_or_SQZMOM_counter_move_turn_or_MACD_line_signal_cross_plus_RSI_EMA_or_DMI_support_and_volume_at_least_0.65x; then_5m_MACD_histogram_or_SQZMOM_alignment_or_MACD_cross; finally_1m_MACD_line_signal_alignment",
+                "reversal_confirmation": "closed_15m_MACD_histogram_or_SQZMOM_counter_move_turn_or_MACD_line_signal_cross_plus_RSI_EMA_or_DMI_support_and_volume_at_least_0.65x; then_closed_5m_directional_trigger_with_followthrough; finally_1m_EMA9_directional_trend_alignment_only",
                 "smc_confirmation": "closed_15m_directional_order_block_displacement_with_volume_at_least_0.65x_then_5m_alignment_and_1m_MACD_confirmation",
                 "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout"],
-                "entry_confluence_minimum": "15m momentum/SMC trigger plus 5m directional alignment plus 1m MACD line/signal alignment; volume is a modest 0.65x floor on the 15m trigger",
+                "entry_confluence_minimum": "asset 1H and 4H trends aligned at Engine 2 admission; 15M directional trigger in last seven closed candles; 5M directional trigger in last seven closed candles; 1M EMA9 directional trend alignment only; volume is a modest 0.65x floor on the 15M trigger",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
