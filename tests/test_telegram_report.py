@@ -225,9 +225,9 @@ class TelegramReportTests(unittest.TestCase):
                 },
                 "15m_trigger_started_at": "2026-12-16T08:00:00+00:00",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
-        self.assertIn("سبد تأیید پس از تریگر ۱۵M: تریگر ۱۵M وارد سبد یک‌ساعته شده", report)
-        self.assertIn("زمان باقی‌مانده: 1800 ثانیه", report)
-        self.assertIn("تأیید یک‌دقیقه ✓", report)
+        self.assertNotIn("سبد تأیید پس از تریگر ۱۵M", report)
+        self.assertNotIn("زمان باقی‌مانده سبد مستقل یک‌ساعته", report)
+        self.assertIn("تریگرهای ۱۵M و ۵M باید هر دو در هفت کندل بسته اخیر", report)
 
     def test_entry_report_explains_structural_geometry_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
