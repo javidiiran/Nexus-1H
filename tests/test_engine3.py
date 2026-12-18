@@ -508,10 +508,10 @@ class EngineThreeTests(unittest.TestCase):
 
 
     def test_staged_planner_records_missing_stop_target_after_live_1h_alignment(self):
-        candles = [candle(self.now - (70-i)*60000, 110-i*0.1) for i in range(70)]
+        candles = [candle(self.now - (70-i)*60000, 110-i*1.0) for i in range(70)]
         confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": None}
         with patch("nexus.engine3._closed_candles", return_value=candles), \
-             patch("nexus.engine3._ema", side_effect=lambda values, period: 90.0 if period == 20 else 100.0), \
+             patch("nexus.engine3.evaluate_hourly_fatigue", return_value={"blocked": False, "score": 0}), \\\n             patch("nexus.engine3._ema", side_effect=lambda values, period: 50.0 if period == 20 else 100.0), \
              patch("nexus.engine3._ema_series", return_value=[100.0] * 70), \
              patch("nexus.engine3._atr", return_value=1.0), \
              patch("nexus.engine3._recent_15m_protective_stop", return_value=(None, None)), \
