@@ -1051,8 +1051,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         and "btc_1h_has_no_directional_trend" not in gate_reasons
     )
     # Incumbents persist on their original multi-day 1h swing box while BTC's
-    # 1H direction is unchanged. A late 1H stage pauses new admissions, but
-    # does not force an otherwise-valid incumbent out of its swing box.
+    # 1H direction is unchanged. Lifecycle stage is informational only and
+    # never pauses new admissions or forces an incumbent out of its box.
     # Iterate prior incumbents even when BTC direction changed so the
     # change is recorded and the old direction is removed deterministically.
     previous_active = (
@@ -1234,7 +1234,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         },
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC 1H direction and early/middle stage, asset 1h direction confirmed by its 4h and matching BTC 1H direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC 1H direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
+        "policy": "New selection is owned by Engine 2: BTC 1H direction only (lifecycle stage is informational), asset 1h direction confirmed by its 4h and matching BTC 1H direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC 1H direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
     }
     # Engine 2 silently publishes the current list for Engine 3 and for
     # on-demand Telegram button reads. Never push cycle/list reports to Telegram.
