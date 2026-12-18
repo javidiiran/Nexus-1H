@@ -37,7 +37,7 @@ def main():
     btc1=normalize(hourly.get("PF_XBTUSD",[]),HOUR)
     asset_rows={s:normalize(assets.get(s,[]),HOUR) for s in SYMBOLS}
     if len(btc1)<250: raise RuntimeError(f"BTC 1H history insufficient: {len(btc1)}")
-    eval_after=int(datetime.now(timezone.utc).timestamp()*1000)-24*27*HOUR
+    eval_after=int(datetime.now(timezone.utc).timestamp()*1000)-7*24*HOUR
     aligned_rows=[]
     btc_hour_state={}
     for i,b in enumerate(btc1):
@@ -80,7 +80,7 @@ def main():
     summary={
       "study":"BTC 1H fatigue global gate vs per-coin aligned 1H fatigue",
       "generated_at_utc":datetime.now(timezone.utc).isoformat(),"universe":len(SYMBOLS),
-      "btc_1h_bars":len(btc1),"evaluation_days":27,
+      "btc_1h_bars":len(btc1),"evaluation_days":7,
       "hourly_market_observations":len(active),"btc_1h_fatigue_gate_observations":len(gated),
       "btc_1h_gate_rate":round(len(gated)/len(active),4) if active else None,
       "median_aligned_coin_fatigue_rate_when_btc_1h_gate_on":med(gated,"aligned_asset_fatigue_rate"),
@@ -94,9 +94,9 @@ def main():
     out=Path("artifacts/btc-1h-fatigue-study"); out.mkdir(parents=True,exist_ok=True)
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     with (out/"hourly_panel.csv").open("w",newline="",encoding="utf-8") as f:
-        w=csv.DictWriter(f,fieldnames=[k for k in active[0] if k!="assets"]); w.writeheader(); w.writerows([{k:v for k,v in x.items() if k!="assets"} for x in active])
+        w=csv.DictWriter(f,fieldnames=[k for k in (active[0] if active else {"time_utc":"","btc_1h_direction":"","btc_1h_fatigue":False,"btc_1h_fatigue_score":None,"btc_1h_fatigue_evidence_groups":None,"btc_global_gate":False,"aligned_assets":0,"aligned_asset_fatigue_count":0,"aligned_asset_fatigue_rate":None,"median_next12_favorable_atr":None,"median_next12_adverse_atr":None}) if k!="assets"]); w.writeheader(); w.writerows([{k:v for k,v in x.items() if k!="assets"} for x in active])
     with (out/"coin_panel.csv").open("w",newline="",encoding="utf-8") as f:
         rows=[{"time_utc":x["time_utc"],"btc_1h_direction":x["btc_1h_direction"],"btc_1h_fatigue":x["btc_1h_fatigue"],**a} for x in active for a in x["assets"]]
-        w=csv.DictWriter(f,fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+        w=csv.DictWriter(f,fieldnames=list(rows[0]) if rows else ["time_utc","btc_1h_direction","btc_1h_fatigue","symbol","asset_fatigue","asset_score","next12_favorable_atr","next12_adverse_atr"]); w.writeheader(); w.writerows(rows)
     print(json.dumps(summary,indent=2))
 if __name__=="__main__": main()
