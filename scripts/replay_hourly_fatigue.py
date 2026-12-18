@@ -167,7 +167,8 @@ def main():
         "fatigue_method":"directional_convergent_exhaustion_v2_closed_1h",
         "thresholds":{"convergent_block_score":55,"minimum_independent_evidence_groups":2,"confirmed_reversal":"independent block","ema_extension":"diagnostic only"},
         "coin_summary":coin_out,
-        "raw_ohlcv_export":"raw_ohlcv.csv contains the same fixed-universe historical OHLCV used for reproducible offline threshold tuning.",\n        "limitations":[
+        "raw_ohlcv_export":"raw_ohlcv.csv contains the same fixed-universe historical OHLCV used for reproducible offline threshold tuning.",
+        "limitations":[
             "Only the fixed 50-symbol comparison universe is tested, not every Kraken contract.",
             "Bullish context proxy is positive 12h close change with non-falling EMA20; this approximates the live 1H direction gate.",
             "The score is replayed causally on each closed candle using only candles available at that time.",
