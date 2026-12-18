@@ -1,186 +1,153 @@
 from __future__ import annotations
 
-import csv
-import json
-import os
-import sys
+import csv, json, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
 from nexus.market_data import KrakenPublicClient
 from nexus.fatigue_guard import evaluate_hourly_fatigue
+from nexus.btc_regime import _classify_timeframe
 
-SYMBOLS = [
-    "PF_ETHUSD","PF_SOLUSD","PF_HYPEUSD","PF_ZECUSD","PF_XRPUSD",
-    "PF_NEARUSD","PF_ADAUSD","PF_TAOUSD","PF_LTCUSD","PF_XMRUSD",
-    "PF_ENAUSD","PF_RIVERUSD","PF_STRKUSD","PF_DOTUSD","PF_SUIUSD",
-    "PF_PEPEUSD","PF_LINKUSD","PF_AAVEUSD","PF_NOTUSD","PF_XAUTUSD",
-    "PF_PUMPUSD","PF_ALGOUSD","PF_TRUMPUSD","PF_ICPUSD","PF_QNTUSD",
-    "PF_INJUSD","PF_FARTCOINUSD","PF_ARBUSD","PF_UNIUSD","PF_AVAXUSD",
-    "PF_XLMUSD","PF_FILUSD","PF_FETUSD","PF_WLDUSD","PF_WIFUSD",
-    "PF_PENGUUSD","PF_TRXUSD","PF_APTUSD","PF_DASHUSD","PF_ONDOUSD",
-    "PF_BCHUSD","PF_ZROUSD","PF_CRVUSD","PF_SEIUSD","PF_NIGHTUSD",
-    "PF_ETCUSD","PF_LDOUSD","PF_OPUSD","PF_RAYUSD","PF_PONSUSD",
-]
+HOUR_MS = 3_600_000
 
 def normalize(raw):
-    rows = []
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    now_ms = int(datetime.now(timezone.utc).timestamp()*1000)
+    unique = {}
     for c in raw:
         try:
             t = int(float(c.get("time", 0)))
-            if t < 10_000_000_000:
-                t *= 1000
-            if t + 3_600_000 > now_ms:
-                continue
-            row = {"time": t}
+            if t < 10_000_000_000: t *= 1000
+            if t + HOUR_MS > now_ms: continue
+            row = {"time":t}
             for k in ("open","high","low","close","volume"):
-                row[k] = float(c.get(k, 0) or 0)
-            if row["high"] < max(row["open"],row["close"],row["low"]):
-                continue
-            if row["low"] > min(row["open"],row["close"],row["high"]):
-                continue
-            rows.append(row)
-        except (TypeError,ValueError):
+                row[k] = float(c.get(k,0) or 0)
+            if row["high"] < max(row["open"],row["close"],row["low"]): continue
+            if row["low"] > min(row["open"],row["close"],row["high"]): continue
+            unique[t] = row
+        except (TypeError, ValueError):
             continue
-    unique = {x["time"]:x for x in rows}
-    return [unique[k] for k in sorted(unique)]
-
-def ema_last(values, n=20):
-    if len(values) < n:
-        return None
-    a = 2/(n+1)
-    v = sum(values[:n])/n
-    out = [v]
-    for x in values[n:]:
-        v = a*x+(1-a)*v
-        out.append(v)
-    return out[-1]
+    return [unique[t] for t in sorted(unique)]
 
 def main():
-    lookback = int(os.getenv("FATIGUE_REPLAY_LOOKBACK_HOURS","96"))
-    eval_hours = int(os.getenv("FATIGUE_REPLAY_EVAL_HOURS","24"))
-    client = KrakenPublicClient(timeout=25, workers=6)
-    candles, failures = client.get_many_1h(SYMBOLS, lookback_hours=lookback)
+    lookback = int(os.getenv("FATIGUE_REPLAY_LOOKBACK_HOURS","840"))
+    eval_hours = int(os.getenv("FATIGUE_REPLAY_EVAL_HOURS","168"))
+    client = KrakenPublicClient(timeout=25, workers=8)
+    tickers = client.get_perpetual_tickers()
+    symbols = sorted({str(x.get("symbol","")).upper() for x in tickers if x.get("symbol")})
+    if not symbols: raise RuntimeError("Kraken returned an empty eligible crypto perpetual universe")
+    candles, failures = client.get_many_1h(symbols, lookback_hours=lookback)
     now_ms = int(datetime.now(timezone.utc).timestamp()*1000)
-    eval_after = now_ms - eval_hours*3_600_000
-    bars_out, coin_out = [], []
-    for symbol in SYMBOLS:
+    eval_after = now_ms - eval_hours*HOUR_MS
+    bars_out, coin_out, raw_out = [], [], []
+    for symbol in symbols:
         rows = normalize(candles.get(symbol, []))
-        if len(rows) < 60:
+        raw_out.extend({"symbol":symbol, **x} for x in rows)
+        if len(rows) < 220:
             coin_out.append({"symbol":symbol,"bars":len(rows),"status":"insufficient_history"})
             continue
         first_block = None
-        blocked_count = 0
-        bullish_bars = 0
-        for i in range(55, len(rows)):
+        eligible_bars = blocked_bars = 0
+        for i in range(219, len(rows)-12):
             bar = rows[i]
-            if bar["time"] < eval_after:
-                continue
+            if bar["time"] < eval_after: continue
             hist = rows[:i+1]
-            closes = [x["close"] for x in hist]
-            e20 = ema_last(closes,20)
-            e20_prev = ema_last(closes[:-1],20)
-            # Replay only where a bullish 1H leg is still the operative context.
-            bullish_context = (len(closes)>=13 and closes[-1] > closes[-13]
-                               and e20 is not None and e20_prev is not None and e20 >= e20_prev)
-            if not bullish_context:
-                continue
-            bullish_bars += 1
-            result = evaluate_hourly_fatigue(hist, "bullish")
-            if result.get("blocked"):
-                blocked_count += 1
-                if first_block is None:
-                    first_block = (i, result)
-            future6 = rows[i+1:min(len(rows),i+7)]
-            future12 = rows[i+1:min(len(rows),i+13)]
+            regime = _classify_timeframe(hist)
+            direction = regime.get("direction")
+            if direction not in ("bullish","bearish"): continue
+            eligible_bars += 1
+            result = evaluate_hourly_fatigue(hist, direction)
+            is_blocked = bool(result.get("blocked"))
+            if is_blocked:
+                blocked_bars += 1
+                if first_block is None: first_block = (i, direction, result)
+            future = rows[i+1:i+13]
             atr = result.get("atr14") or 0
-            def metrics(future):
-                if not future or atr <= 0:
-                    return {}
-                peak = max(x["high"] for x in future)
-                trough = min(x["low"] for x in future)
-                return {
-                    "future_peak_up_atr": round((peak-bar["close"])/atr,3),
-                    "future_drawdown_from_peak_atr": round((peak-trough)/atr,3),
-                    "future_close_return_atr": round((future[-1]["close"]-bar["close"])/atr,3),
-                }
-            item = {
-                "symbol":symbol,
-                "time_utc":datetime.fromtimestamp(bar["time"]/1000,timezone.utc).isoformat(),
-                "close":bar["close"],"bullish_context":True,
-                "score":result.get("score"),"status":result.get("status"),
-                "blocked":bool(result.get("blocked")),
+            if len(future) < 12 or atr <= 0: continue
+            peak = max(x["high"] for x in future)
+            trough = min(x["low"] for x in future)
+            if direction == "bullish":
+                favorable = (peak-bar["close"])/atr
+                adverse = (bar["close"]-trough)/atr
+                close_return = (future[-1]["close"]-bar["close"])/atr
+            else:
+                favorable = (bar["close"]-trough)/atr
+                adverse = (peak-bar["close"])/atr
+                close_return = (bar["close"]-future[-1]["close"])/atr
+            bars_out.append({
+                "symbol":symbol,"time_utc":datetime.fromtimestamp(bar["time"]/1000,timezone.utc).isoformat(),
+                "direction":direction,"close":bar["close"],"score":result.get("score"),
+                "status":result.get("status"),"blocked":is_blocked,
                 "reversal_confirmed":bool(result.get("reversal_confirmed")),
-                "rsi14":result.get("rsi14"),
-                "extension_atr":result.get("extension_atr_diagnostic_only"),
+                "evidence_group_count":result.get("evidence_group_count"),
+                "rsi14":result.get("rsi14"),"extension_atr":result.get("extension_atr_diagnostic_only"),
                 "components":json.dumps(result.get("components",{}),sort_keys=True),
-                **{f"next6_{k}":v for k,v in metrics(future6).items()},
-                **{f"next12_{k}":v for k,v in metrics(future12).items()},
-            }
-            bars_out.append(item)
-        if first_block:
-            i, result = first_block
-            bar=rows[i]
-            future=rows[i+1:min(len(rows),i+13)]
-            atr=result.get("atr14") or 0
-            peak=max((x["high"] for x in future),default=bar["close"])
-            trough=min((x["low"] for x in future),default=bar["close"])
-            coin_out.append({
-                "symbol":symbol,"bars":len(rows),"bullish_context_bars":bullish_bars,
-                "blocked_bars":blocked_count,
-                "first_block_utc":datetime.fromtimestamp(bar["time"]/1000,timezone.utc).isoformat(),
-                "first_block_score":result.get("score"),
-                "first_block_status":result.get("status"),
-                "first_block_reversal":result.get("reversal_confirmed"),
-                "first_block_components":result.get("components"),
-                "next12_peak_up_atr":round((peak-bar["close"])/atr,3) if atr else None,
-                "next12_peak_to_trough_atr":round((peak-trough)/atr,3) if atr else None,
+                "next12_favorable_atr":round(favorable,3),
+                "next12_adverse_atr":round(adverse,3),
+                "next12_directional_close_atr":round(close_return,3),
             })
+        item={"symbol":symbol,"bars":len(rows),"directional_context_bars":eligible_bars,
+              "blocked_bars":blocked_bars,"status":"ok"}
+        if first_block:
+            i, direction, result = first_block
+            bar=rows[i]; future=rows[i+1:i+13]; atr=result.get("atr14") or 0
+            peak=max(x["high"] for x in future); trough=min(x["low"] for x in future)
+            favorable=((peak-bar["close"]) if direction=="bullish" else (bar["close"]-trough))/atr if atr else None
+            adverse=((bar["close"]-trough) if direction=="bullish" else (peak-bar["close"]))/atr if atr else None
+            item.update({"first_block_utc":datetime.fromtimestamp(bar["time"]/1000,timezone.utc).isoformat(),
+                         "first_block_direction":direction,"first_block_score":result.get("score"),
+                         "first_block_reversal":result.get("reversal_confirmed"),
+                         "first_block_evidence_groups":result.get("evidence_group_count"),
+                         "next12_favorable_atr":round(favorable,3) if favorable is not None else None,
+                         "next12_adverse_atr":round(adverse,3) if adverse is not None else None})
         else:
-            coin_out.append({"symbol":symbol,"bars":len(rows),"bullish_context_bars":bullish_bars,
-                             "blocked_bars":0,"first_block_utc":None,"first_block_score":None})
-    out=Path("artifacts/hourly-fatigue-replay")
-    out.mkdir(parents=True,exist_ok=True)
-    raw_out = [{"symbol": symbol, **row} for symbol in SYMBOLS for row in normalize(candles.get(symbol, []))]
-    for name, rows in (("raw_ohlcv.csv",raw_out),("coin_summary.csv",coin_out),("bar_replay.csv",bars_out)):
-        if rows:
+            item.update({"first_block_utc":None,"first_block_direction":None,"first_block_score":None})
+        coin_out.append(item)
+    out=Path("artifacts/hourly-fatigue-replay"); out.mkdir(parents=True,exist_ok=True)
+    for name, data, fields in (
+        ("raw_ohlcv.csv",raw_out,["symbol","time","open","high","low","close","volume"]),
+        ("coin_summary.csv",coin_out,None),
+        ("bar_replay.csv",bars_out,None)):
+        if data:
             with (out/name).open("w",newline="",encoding="utf-8") as f:
-                w=csv.DictWriter(f,fieldnames=list(rows[0].keys()))
-                w.writeheader(); w.writerows(rows)
-    blocked=[x for x in coin_out if x.get("first_block_utc")]
-    timely=[x for x in blocked if (x.get("next12_peak_up_atr") or 0)<=0.75
-            and (x.get("next12_peak_to_trough_atr") or 0)>=1.0]
+                w=csv.DictWriter(f,fieldnames=fields or list(data[0].keys()),extrasaction="ignore")
+                w.writeheader(); w.writerows(data)
+        else:
+            (out/name).write_text("",encoding="utf-8")
+    valid=[x for x in bars_out if x["next12_favorable_atr"] is not None]
+    blocked=[x for x in valid if x["blocked"]]
+    open_rows=[x for x in valid if not x["blocked"]]
+    def median(rows,key):
+        vals=sorted(x[key] for x in rows if x.get(key) is not None)
+        return round(vals[len(vals)//2],3) if vals else None
     summary={
-        "study":"NEXUS 1H directional fatigue guard causal replay",
+        "study":"Causal 1H directional fatigue replay across the live Kraken crypto perpetual universe",
         "generated_at_utc":datetime.now(timezone.utc).isoformat(),
-        "symbols_requested":len(SYMBOLS),"symbols_fetched":len(candles),
-        "fetch_failures":failures,"lookback_hours":lookback,
-        "evaluation_window_hours":eval_hours,
-        "closed_hourly_bars_evaluated":len(bars_out),
-        "coins_with_bullish_context":sum(1 for x in coin_out if x.get("bullish_context_bars",0)>0),
-        "coins_blocked_at_least_once":len(blocked),
-        "coins_with_first_block_near_local_exhaustion_proxy":len(timely),
-        "timing_proxy_definition":"First block during rising 1H context; next 12h peak extension <=0.75 ATR and peak-to-trough range >=1 ATR. This is a timing diagnostic, not proof of optimality.",
+        "symbols_requested":len(symbols),"symbols_fetched":len(candles),
+        "symbols_with_sufficient_history":sum(x.get("status")=="ok" for x in coin_out),
+        "fetch_failures":failures,"lookback_hours":lookback,"evaluation_window_hours":eval_hours,
+        "closed_directional_observations":len(valid),"blocked_observations":len(blocked),
+        "blocked_observation_rate":round(len(blocked)/len(valid),4) if valid else None,
+        "coins_blocked_at_least_once":sum(bool(x.get("first_block_utc")) for x in coin_out),
+        "median_next12_favorable_atr_blocked":median(blocked,"next12_favorable_atr"),
+        "median_next12_favorable_atr_unblocked":median(open_rows,"next12_favorable_atr"),
+        "median_next12_adverse_atr_blocked":median(blocked,"next12_adverse_atr"),
+        "median_next12_adverse_atr_unblocked":median(open_rows,"next12_adverse_atr"),
+        "median_next12_directional_close_atr_blocked":median(blocked,"next12_directional_close_atr"),
+        "median_next12_directional_close_atr_unblocked":median(open_rows,"next12_directional_close_atr"),
         "fatigue_method":"directional_convergent_exhaustion_v2_closed_1h",
-        "thresholds":{"convergent_block_score":55,"minimum_independent_evidence_groups":2,"confirmed_reversal":"independent block","ema_extension":"diagnostic only"},
-        "coin_summary":coin_out,
-        "raw_ohlcv_export":"raw_ohlcv.csv contains the same fixed-universe historical OHLCV used for reproducible offline threshold tuning.",
+        "production_classifier":"nexus.btc_regime._classify_timeframe on causal closed 1H history",
+        "production_block_rule":"score >=55 and >=2 independent evidence groups, OR confirmed reversal",
         "limitations":[
-            "Only the fixed 50-symbol comparison universe is tested, not every Kraken contract.",
-            "Bullish context proxy is positive 12h close change with non-falling EMA20; this approximates the live 1H direction gate.",
-            "The score is replayed causally on each closed candle using only candles available at that time.",
-            "Future 12h prices are used only to grade timing after the decision, never to calculate the fatigue score.",
-            "This tests the fatigue guard alone; it does not reconstruct every other Engine 2 eligibility gate or guarantee top-20 membership."
-        ]
+          "Universe is dynamically obtained from Kraken's current eligible crypto perpetual ticker list, matching Engine 1's universe source.",
+          "Each coin is evaluated in its own production 1H direction; neutral/unknown regimes are not counted.",
+          "Forward 12h outcomes grade the decision only and never enter the classifier or fatigue score.",
+          "This is a one-week holdout replay of the current production guard, not yet a threshold-optimized or BTC-global-gate test.",
+          "Historical universe membership can differ from today's live universe; delisted or newly listed contracts may be absent."
+        ],
+        "coin_summary":coin_out
     }
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     print(json.dumps({k:v for k,v in summary.items() if k!="coin_summary"},indent=2))
-    print("FIRST BLOCKS")
-    for x in blocked:
-        print(json.dumps(x,ensure_ascii=False))
 
-if __name__=="__main__":
-    main()
+if __name__=="__main__": main()
