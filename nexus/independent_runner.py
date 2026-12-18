@@ -684,9 +684,14 @@ def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> b
     atr = _number(setup.get("atr"))
     if favorable_outside and (atr is None or atr <= 0):
         return False
-    extension = max(0.0, (price-high)/atr if direction == "bullish" and atr
-                    else (low-price)/atr if direction == "bearish" and atr
-                    else 0.0)
+    box_center = (low + high) / 2.0
+    extension = (
+        max(0.0, (price - box_center) / atr)
+        if direction == "bullish" and favorable_outside and atr
+        else max(0.0, (box_center - price) / atr)
+        if direction == "bearish" and favorable_outside and atr
+        else 0.0
+    )
     position = setup.get("level_position") or {}
     if position.get("state") in ("counter_correction", "overextended", "wrong_side", "weak_departure"):
         return False
