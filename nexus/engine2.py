@@ -688,7 +688,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance areas and applies a directional fatigue/reversal guard before ranking; score >=60 or confirmed reversal is rejected. Engine 3 revalidates the guard before entry. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
+                "policy": "BTC 1H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance areas and applies a directional fatigue/reversal guard before ranking; score >=40 is held out of the final list pending review; score >=60 or confirmed reversal is a hard rejection. Engine 3 revalidates the guard before entry. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
