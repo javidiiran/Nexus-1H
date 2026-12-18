@@ -71,15 +71,36 @@ def main():
                 ext=(peak-rows[idx]["close"])/atr; adverse=(rows[idx]["close"]-trough)/atr
             else:
                 ext=(rows[idx]["close"]-trough)/atr; adverse=(peak-rows[idx]["close"])/atr
-            aligned.append({"symbol":sym,"asset_fatigue":bool(afat.get("blocked")),"asset_score":afat.get("score"),"next12_favorable_atr":round(ext,3),"next12_adverse_atr":round(adverse,3)})
+            aligned.append({"symbol":sym,"asset_fatigue":bool(afat.get("blocked")),"asset_score":afat.get("score"),"asset_evidence_group_count":afat.get("evidence_group_count"),"asset_reversal_confirmed":bool(afat.get("reversal_confirmed")),"next12_favorable_atr":round(ext,3),"next12_adverse_atr":round(adverse,3)})
         if not aligned: continue
         n=len(aligned); nfat=sum(x["asset_fatigue"] for x in aligned)
         btc_block=bool(bfat.get("blocked"))
-        aligned_rows.append({"time_utc":datetime.fromtimestamp(t/1000,timezone.utc).isoformat(),"btc_1h_direction":bdir,"btc_1h_fatigue":btc_block,"btc_1h_fatigue_score":bfat.get("score"),"btc_1h_fatigue_evidence_groups":bfat.get("evidence_groups"),"btc_global_gate":btc_block,"aligned_assets":n,"aligned_asset_fatigue_count":nfat,"aligned_asset_fatigue_rate":round(nfat/n,4),"median_next12_favorable_atr":round(statistics.median(x["next12_favorable_atr"] for x in aligned),3),"median_next12_adverse_atr":round(statistics.median(x["next12_adverse_atr"] for x in aligned),3),"assets":aligned})
+        aligned_rows.append({"time_utc":datetime.fromtimestamp(t/1000,timezone.utc).isoformat(),"btc_1h_direction":bdir,"btc_1h_fatigue":btc_block,"btc_1h_fatigue_score":bfat.get("score"),"btc_1h_fatigue_evidence_groups":bfat.get("evidence_groups"),"btc_1h_fatigue_evidence_group_count":bfat.get("evidence_group_count"),"btc_1h_fatigue_reversal_confirmed":bool(bfat.get("reversal_confirmed")),"btc_global_gate":btc_block,"aligned_assets":n,"aligned_asset_fatigue_count":nfat,"aligned_asset_fatigue_rate":round(nfat/n,4),"median_next12_favorable_atr":round(statistics.median(x["next12_favorable_atr"] for x in aligned),3),"median_next12_adverse_atr":round(statistics.median(x["next12_adverse_atr"] for x in aligned),3),"assets":aligned})
     active=[x for x in aligned_rows if x["btc_1h_direction"] in ("bullish","bearish")]
     gated=[x for x in active if x["btc_global_gate"]]
     open_rows=[x for x in active if not x["btc_global_gate"]]
     def med(rows,key): return round(statistics.median([x[key] for x in rows]),3) if rows else None
+    candidate_gate_comparison=[]
+    for threshold in (40,45,50,55,60):
+      for min_groups in (2,3):
+        gated_candidate=[x for x in active if (x.get("btc_1h_fatigue_score") or 0)>=threshold and (x.get("btc_1h_fatigue_evidence_group_count") or 0)>=min_groups]
+        open_candidate=[x for x in active if x not in gated_candidate]
+        on_coins=[a for row in gated_candidate for a in row["assets"]]
+        off_coins=[a for row in open_candidate for a in row["assets"]]
+        healthy_on=[a for a in on_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)]
+        healthy_off=[a for a in off_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)]
+        candidate_gate_comparison.append({
+          "btc_rule":"score>="+str(threshold)+"_and_evidence_groups>="+str(min_groups),
+          "gated_market_hours":len(gated_candidate),"market_hours":len(active),
+          "gate_rate":round(len(gated_candidate)/len(active),4) if active else None,
+          "median_aligned_coin_candidate_fatigue_rate_when_gate_on":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)/len(row["assets"]) for row in gated_candidate]),3) if gated_candidate else None,
+          "median_aligned_coin_candidate_fatigue_rate_when_gate_off":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)/len(row["assets"]) for row in open_candidate]),3) if open_candidate else None,
+          "healthy_coin_hours_blocked_by_btc_gate":len(healthy_on),
+          "median_healthy_coin_next12_favorable_atr_when_gate_on":round(statistics.median([a["next12_favorable_atr"] for a in healthy_on]),3) if healthy_on else None,
+          "median_healthy_coin_next12_adverse_atr_when_gate_on":round(statistics.median([a["next12_adverse_atr"] for a in healthy_on]),3) if healthy_on else None,
+          "median_healthy_coin_next12_favorable_atr_when_gate_off":round(statistics.median([a["next12_favorable_atr"] for a in healthy_off]),3) if healthy_off else None,
+          "median_healthy_coin_next12_adverse_atr_when_gate_off":round(statistics.median([a["next12_adverse_atr"] for a in healthy_off]),3) if healthy_off else None
+        })
     summary={
       "study":"BTC 1H fatigue global gate vs per-coin aligned 1H fatigue",
       "generated_at_utc":datetime.now(timezone.utc).isoformat(),"universe":len(symbols),
@@ -94,14 +115,16 @@ def main():
       "median_next12_favorable_atr_when_gate_off":med(open_rows,"median_next12_favorable_atr"),
       "median_next12_adverse_atr_when_gate_on":med(gated,"median_next12_adverse_atr"),
       "median_next12_adverse_atr_when_gate_off":med(open_rows,"median_next12_adverse_atr"),
+      "candidate_coin_rule":"score >=55 and >=3 independent evidence groups; reversal is not a standalone block",
+      "candidate_gate_comparison":candidate_gate_comparison,
       "limitations":["The universe is dynamically sourced from Kraken eligible crypto perpetuals, matching Engine 1; other Engine 2 eligibility filters and top-20 selection are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's 1H candles only when its production 1H regime agrees with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
     }
     out=Path("artifacts/btc-1h-fatigue-study"); out.mkdir(parents=True,exist_ok=True)
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     with (out/"hourly_panel.csv").open("w",newline="",encoding="utf-8") as f:
-        w=csv.DictWriter(f,fieldnames=[k for k in (active[0] if active else {"time_utc":"","btc_1h_direction":"","btc_1h_fatigue":False,"btc_1h_fatigue_score":None,"btc_1h_fatigue_evidence_groups":None,"btc_global_gate":False,"aligned_assets":0,"aligned_asset_fatigue_count":0,"aligned_asset_fatigue_rate":None,"median_next12_favorable_atr":None,"median_next12_adverse_atr":None}) if k!="assets"]); w.writeheader(); w.writerows([{k:v for k,v in x.items() if k!="assets"} for x in active])
+        w=csv.DictWriter(f,fieldnames=[k for k in (active[0] if active else {"time_utc":"","btc_1h_direction":"","btc_1h_fatigue":False,"btc_1h_fatigue_score":None,"btc_1h_fatigue_evidence_groups":None,"btc_1h_fatigue_evidence_group_count":None,"btc_1h_fatigue_reversal_confirmed":False,"btc_global_gate":False,"aligned_assets":0,"aligned_asset_fatigue_count":0,"aligned_asset_fatigue_rate":None,"median_next12_favorable_atr":None,"median_next12_adverse_atr":None}) if k!="assets"]); w.writeheader(); w.writerows([{k:v for k,v in x.items() if k!="assets"} for x in active])
     with (out/"coin_panel.csv").open("w",newline="",encoding="utf-8") as f:
         rows=[{"time_utc":x["time_utc"],"btc_1h_direction":x["btc_1h_direction"],"btc_1h_fatigue":x["btc_1h_fatigue"],**a} for x in active for a in x["assets"]]
-        w=csv.DictWriter(f,fieldnames=list(rows[0]) if rows else ["time_utc","btc_1h_direction","btc_1h_fatigue","symbol","asset_fatigue","asset_score","next12_favorable_atr","next12_adverse_atr"]); w.writeheader(); w.writerows(rows)
+        w=csv.DictWriter(f,fieldnames=list(rows[0]) if rows else ["time_utc","btc_1h_direction","btc_1h_fatigue","symbol","asset_fatigue","asset_score","asset_evidence_group_count","asset_reversal_confirmed","next12_favorable_atr","next12_adverse_atr"]); w.writeheader(); w.writerows(rows)
     print(json.dumps(summary,indent=2))
 if __name__=="__main__": main()
