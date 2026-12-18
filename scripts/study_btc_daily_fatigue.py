@@ -3,6 +3,7 @@ import csv, json, statistics
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
+from bisect import bisect_right
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from nexus.market_data import KrakenPublicClient
 from nexus.fatigue_guard import evaluate_hourly_fatigue
@@ -14,7 +15,7 @@ SYMBOLS = [
 "PF_PUMPUSD","PF_ALGOUSD","PF_TRUMPUSD","PF_ICPUSD","PF_QNTUSD","PF_INJUSD","PF_FARTCOINUSD","PF_ARBUSD","PF_UNIUSD","PF_AVAXUSD",
 "PF_XLMUSD","PF_FILUSD","PF_FETUSD","PF_WLDUSD","PF_WIFUSD","PF_PENGUUSD","PF_TRXUSD","PF_APTUSD","PF_DASHUSD","PF_ONDOUSD",
 "PF_BCHUSD","PF_ZROUSD","PF_CRVUSD","PF_SEIUSD","PF_NIGHTUSD","PF_ETCUSD","PF_LDOUSD","PF_OPUSD","PF_RAYUSD","PF_PONSUSD"]
-HOUR=3600000; DAY=24*HOUR
+HOUR=3600000; FOUR_HOUR=4*HOUR; DAY=24*HOUR
 
 def normalize(raw, interval):
     now=int(datetime.now(timezone.utc).timestamp()*1000); rows=[]
@@ -37,8 +38,11 @@ def main():
     # BTC regime and fatigue are evaluated strictly on closed 1H candles.
     hourly, hf=client.get_many_1h(["PF_XBTUSD"],lookback_hours=24*35)
     assets, af=client.get_many_1h(symbols,lookback_hours=24*35)
+    assets4, af4=client.get_many_4h(symbols,lookback_hours=24*35)
     btc1=normalize(hourly.get("PF_XBTUSD",[]),HOUR)
     asset_rows={sym:normalize(assets.get(sym,[]),HOUR) for sym in symbols}
+    asset_rows4={sym:normalize(assets4.get(sym,[]),FOUR_HOUR) for sym in symbols}
+    asset_times4={sym:[x["time"] for x in rows] for sym,rows in asset_rows4.items()}
     if len(btc1)<250: raise RuntimeError(f"BTC 1H history insufficient: {len(btc1)}")
     eval_after=int(datetime.now(timezone.utc).timestamp()*1000)-7*24*HOUR
     aligned_rows=[]
@@ -61,6 +65,12 @@ def main():
             ar=_classify_timeframe(hist)
             adir=ar.get("direction","unknown")
             if adir!=bdir or bdir not in ("bullish","bearish"): continue
+            rows4=asset_rows4.get(sym,[])
+            times4=asset_times4.get(sym,[])
+            idx4=bisect_right(times4,t+HOUR-FOUR_HOUR)-1
+            if idx4<80: continue
+            regime4=_classify_timeframe(rows4[:idx4+1])
+            if regime4.get("direction","unknown")!=bdir: continue
             afat=evaluate_hourly_fatigue(hist,bdir)
             future=rows[idx+1:idx+13]
             if len(future)<12: continue
@@ -136,8 +146,9 @@ def main():
     summary={
       "study":"BTC 1H fatigue global gate vs per-coin aligned 1H fatigue",
       "generated_at_utc":datetime.now(timezone.utc).isoformat(),"universe":len(symbols),
-      "fetch_failures":{"btc_1h":hf,"assets_1h":af},
+      "fetch_failures":{"btc_1h":hf,"assets_1h":af,"assets_4h":af4},
       "symbols_with_data":sum(bool(v) for v in asset_rows.values()),
+      "symbols_with_4h_data":sum(bool(v) for v in asset_rows4.values()),
       "btc_1h_bars":len(btc1),"evaluation_days":7,
       "hourly_market_observations":len(active),"btc_1h_fatigue_gate_observations":len(gated),
       "btc_1h_gate_rate":round(len(gated)/len(active),4) if active else None,
@@ -150,7 +161,7 @@ def main():
       "candidate_coin_rule":"score >=60 and >=2 independent evidence groups; reversal is not a standalone block",
       "candidate_gate_comparison":candidate_gate_comparison,
       "btc_coin_breadth_gate_comparison":breadth_gate_comparison,
-      "limitations":["The universe is dynamically sourced from Kraken eligible crypto perpetuals, matching Engine 1; other Engine 2 eligibility filters and top-20 selection are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's 1H candles only when its production 1H regime agrees with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
+      "limitations":["The universe is dynamically sourced from Kraken eligible crypto perpetuals, matching Engine 1; other Engine 2 eligibility filters and top-20 selection are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's closed 1H candles only when both its production 1H and latest fully closed 4H regimes agree with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
     }
     out=Path("artifacts/btc-1h-fatigue-study"); out.mkdir(parents=True,exist_ok=True)
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
