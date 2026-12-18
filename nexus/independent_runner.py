@@ -793,9 +793,9 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     )
     lines = [
         *format_final_direction_permission_lines(gate),
+        *format_btc_regime_report_lines(btc_context, include_smc=False),
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
         f"آخرین به‌روزرسانی فهرست همین چرخه (تهران): {generated_at_tehran}",
-        *format_btc_regime_report_lines(btc_context, include_smc=False),
         "وضعیت بیت‌کوین:",
         format_market_asset_summary(BTC_SYMBOL, btc_context),
         "روند طلا / XAUT:",
