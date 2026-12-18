@@ -1176,13 +1176,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         )
         if fatigue.get("blocked") is True:
             continue
-        # Refresh ranking metrics for an incumbent even when today's
-        # preselection checks fail. Eligibility is not re-applied to retained
-        # candidates; only the fixed swing box and direction rules remove them.
+        # Refresh ranking and fatigue metrics for an incumbent even when the
+        # newly rebuilt box differs. The immutable admission box is preserved,
+        # but live price, asset 1H/4H direction and fatigue are rechecked each cycle.
         if fresh_item:
             for field in (
                 "source_key", "score", "phase", "daily", "hourly", "entry_setup",
-                "evidence", "components", "technical_rating", "quote_volume_24h",
+                "evidence", "components", "technical_rating", "hourly_fatigue_guard",
+                "quote_volume_24h",
                 "daily_return_24h_pct", "daily_leader", "daily_mover_top10_aligned",
                 "daily_adx_er_top10", "priority_bonus", "score_before_priority_bonus", "wave2_review",
             ):
