@@ -672,18 +672,11 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     # candidate can never bypass the scanner's asset-direction agreement.
     four_hour_context_supports_direction = h4_direction == direction
     asset_1h_context_supports_direction = asset_1h_direction == direction
-    higher_timeframe_ok = bool(
-        asset_1h_context_supports_direction and four_hour_context_supports_direction
-    )
-    if not higher_timeframe_ok:
-        result.update({
-            "status": "invalidated",
-            "signal_gate_status": "asset_trend_alignment_lost",
-            "reason": "روند یک‌ساعته و چهارساعته خود ارز دیگر هر دو هم‌جهت با سیگنال نیستند؛ نامزد از مسیر ورود خارج شد.",
-            "asset_1h_trend_direction": asset_1h_direction,
-            "asset_4h_trend_direction": h4_direction,
-        })
-        return result
+    # Require both the fresh 1H price-trend check and Engine 1's classified
+    # 1H direction, plus the 4H confirmation carried in the fresh handoff.
+    asset_1h_trend_aligned = bool(hourly_ok and asset_1h_context_supports_direction)
+    asset_4h_trend_aligned = bool(four_hour_context_supports_direction)
+    higher_timeframe_ok = bool(asset_1h_trend_aligned and asset_4h_trend_aligned)
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
@@ -811,7 +804,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "entry_status": "provisional_plan_until_all_confirmations_then_live_market_entry",
         "plan_status": "provisional_structural_plan",
         "higher_timeframe_direction_confirmed": higher_timeframe_ok,
-        "asset_1h_trend_aligned": bool(hourly_ok),
+        "asset_1h_trend_aligned": asset_1h_trend_aligned,
+        "asset_4h_trend_aligned": asset_4h_trend_aligned,
+        "asset_1h_trend_direction": asset_1h_direction,
         "four_hour_context_direction": h4_direction,
         "four_hour_context_supports_direction": four_hour_context_supports_direction,
     })
@@ -826,11 +821,17 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "margin_loss_within_30pct": margin_loss is None or margin_loss <= 30.0,
         "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
     }
-    if not hourly_ok:
+    if not asset_1h_trend_aligned:
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-            "reason": "روند زنده یک‌ساعته ارز دیگر هم‌جهت با جهت نامزد نیست؛ تا بازگشت هم‌جهتی، صدور سیگنال متوقف است.",
+            "reason": "روند زنده و طبقه‌بندی‌شده یک‌ساعته ارز هم‌جهت نیست؛ تا تأیید هم‌جهتی، صدور سیگنال متوقف است.",
+        })
+    elif not asset_4h_trend_aligned:
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+            "reason": "روند چهارساعته ارز هم‌جهت با جهت سیگنال نیست؛ تأیید ورود متوقف است.",
         })
     elif not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
@@ -851,10 +852,22 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     # setup planner here: its separate volume and limit-touch gates duplicated
     # older entry rules and could veto a valid current trigger sequence.
     result["entry_setup_confirmed"] = bool(
-        trigger15.get("confirmed") and align5.get("confirmed")
-        and macd1.get("confirmed")
+        higher_timeframe_ok and trigger15.get("confirmed")
+        and align5.get("confirmed") and macd1.get("confirmed")
     )
-    if not trigger15.get("confirmed"):
+    if not asset_1h_trend_aligned:
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+            "reason": "روند یک‌ساعته ارز با جهت نامزد هم‌جهت نیست.",
+        })
+    elif not asset_4h_trend_aligned:
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+            "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست.",
+        })
+    elif not trigger15.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_15m_trigger",
