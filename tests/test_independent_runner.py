@@ -854,23 +854,28 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._dispatch_engine2_refill", return_value=True)
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.load_json", return_value=({"last_btc_regime_key": "bullish"}, "state-sha"))
+    @patch("nexus.independent_runner.load_json", return_value=({}, "state-sha"))
     @patch("nexus.independent_runner._btc_summary", return_value={
         "direction_fa": "نزولی", "stage_fa": "ابتدای روند", "scan_allowed": True,
         "scan_reasons_fa": [],
     })
-    @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
     @patch("nexus.independent_runner.MarketIntelligenceEngine")
-    def test_engine1_silently_tracks_hourly_direction_change_without_telegram_notice(
-        self, engine_class, direction, summary, load, save, send, dispatch
+    def test_engine1_reports_hourly_direction_change_without_changing_scan_dispatch(
+        self, engine_class, summary, load, save, send, dispatch
     ):
-        engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
+        engine_class.return_value.run.return_value = {
+            "generated_at": "2026-12-16T00:00:00+00:00",
+            "btc": {"regime_analysis": {"timeframes": {"1h": {
+                "status": "ok", "direction": "bearish", "stage": "early",
+            }}}},
+        }
         run_engine1_cycle("token", "owner/repo")
-        send.assert_not_called()
+        send.assert_not_called()  # First valid observation initializes the independent reporter.
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
-        self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
-        self.assertEqual(state_writes[-1]["automatic_telegram_reports"], "disabled")
+        self.assertEqual(state_writes[-1]["btc_lifecycle_1h_direction"], "bearish")
+        self.assertEqual(state_writes[-1]["btc_lifecycle_1h_stage_key"], "bearish:early")
+        self.assertEqual(state_writes[-1]["automatic_signal_reports_unchanged"], True)
         dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False, source_generated_at="2026-12-16T00:00:00+00:00")
 
     @patch("nexus.independent_runner.requests.post")
