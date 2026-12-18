@@ -778,10 +778,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         value.update(updates)
         return value
 
-    def test_signal_requires_three_triggers_legacy_setup_and_live_entry_zone(self):
+    def test_signal_requires_three_triggers_and_live_market_price(self):
         self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(), None))
-        self.assertFalse(live_entry_confirmed(self.plan(), 101.0))
+        self.assertTrue(live_entry_confirmed(self.plan(), 101.0))
 
     def test_no_signal_when_any_one_of_three_technical_confirmations_is_missing(self):
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
@@ -848,7 +848,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
         self.assertEqual(state_writes[-1]["automatic_telegram_reports"], "disabled")
-        dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False)
+        dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False, source_generated_at="2026-12-16T00:00:00+00:00")
 
     @patch("nexus.independent_runner.requests.post")
     def test_automatic_telegram_alerts_include_all_scanner_buttons(self, post):
@@ -889,8 +889,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "market_context": {"btc": btc, "assets": {"PF_XAUTUSD": xaut}},
             "active_candidates": [],
         })
-        self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
-        self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
+        self.assertIn("🟢 PF_XBTUSD | خستگی ۱H: نامشخص | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
+        self.assertIn("🔴 PF_XAUTUSD | خستگی ۱H: نامشخص | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
         self.assertNotIn("5m=صعودی", report)
         self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", report)
@@ -925,7 +925,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "asset_market": {**snapshot, "symbol": "PF_TESTUSD"},
         }
         message = _signal_message(event)
-        self.assertIn("🟢 PF_TESTUSD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
+        self.assertIn("🟢 PF_TESTUSD | خستگی ۱H: نامشخص | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
         self.assertNotIn("امتیاز:", message)
         self.assertNotIn("81.5/100", message)
         self.assertIn("🟢🟡🔴", message)
