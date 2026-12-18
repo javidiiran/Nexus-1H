@@ -21,8 +21,9 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine, _hourly_swing_zone, _number
+from .engine2 import TrendIntelligenceEngine, _hourly_swing_zone, _hourly_candles, _number
 from .engine3 import EntryTradePlanner, _valid_entry_zone
+from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
 from .telegram_archive import archive_telegram_delivery
 from .market_data import KrakenPublicClient
@@ -701,7 +702,7 @@ def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -> str:
     stable = {
-        "btc": (btc_gate.get("direction"), btc_gate.get("stage"), btc_gate.get("active")),
+        "btc": (btc_gate.get("direction"), btc_gate.get("active")),
         "candidates": sorted((x.get("candidate_id"), x.get("symbol"), x.get("direction")) for x in items),
     }
     return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
@@ -824,7 +825,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             + " — فقط عامل کمکی رتبه‌بندی است و اسکن ارزها را متوقف نمی‌کند."
         ),
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال بلافاصله پس از تأیید تریگر ۱۵M، هم‌جهتی ۵M و روند یک‌دقیقه صادر می‌شود؛ BTC فقط اطلاعات زمینه‌ای است.",
+        "نامزد حفظ‌شده در هر چرخه دوباره از نظر هم‌جهتی روند ۱H و ۴H ارز، خستگی ۱H و ماندن قیمت در باکس ثابت بررسی می‌شود؛ مرحله BTC فقط نمایشی است. سیگنال پس از تریگر ۱۵M، تریگر ۵M در پنجره هفت‌کندلی، هم‌جهتی روند ۱M و مجوز نهایی جهت ۱H بیت‌کوین صادر می‌شود.",
         "",
         _engine2_filter_report_text(document),
         "",
@@ -1130,10 +1131,31 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
-        # Incumbent persistence is deliberately independent of renewed
-        # coin-level 1H/4H admission filters. The incumbent's trade direction
-        # must still match the unchanged BTC 1H direction, and live price must
-        # remain inside the exact 1H support/resistance box captured at admission.
+        # Revalidate every incumbent against the latest asset data. Retention
+        # never overrides the coin's own 1H/4H direction alignment or its
+        # directional fatigue guard; BTC lifecycle stage remains report-only.
+        if not isinstance(asset, dict) or asset.get("data_status") != "ok":
+            continue
+        asset_tfs = asset.get("timeframes") or {}
+        asset_1h = asset_tfs.get("1h") or {}
+        asset_4h = asset_tfs.get("4h") or {}
+        if (
+            asset_1h.get("status") != "ok"
+            or asset_4h.get("status") != "ok"
+            or str(asset_1h.get("direction") or "").lower() != old_direction
+            or str(asset_4h.get("direction") or "").lower() != old_direction
+        ):
+            continue
+        current_price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+        if current_price is None or current_price <= 0:
+            continue
+        fresh_item = raw_evaluations_by_key.get(key)
+        fatigue = (
+            (fresh_item or {}).get("hourly_fatigue_guard")
+            or evaluate_hourly_fatigue(_hourly_candles(asset), old_direction)
+        )
+        if fatigue.get("blocked") is True:
+            continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
             # Block only when the current discovery pass still proposes the
@@ -1150,7 +1172,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         # Refresh ranking metrics for an incumbent even when today's
         # preselection checks fail. Eligibility is not re-applied to retained
         # candidates; only the fixed swing box and direction rules remove them.
-        fresh_item = raw_evaluations_by_key.get(key)
         if fresh_item:
             for field in (
                 "source_key", "score", "phase", "daily", "hourly", "entry_setup",
