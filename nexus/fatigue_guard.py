@@ -85,8 +85,10 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
     extreme = max(x["high"] for x in recent) if direction == "bullish" else min(x["low"] for x in recent)
     distance = ((extreme - last["close"]) if direction == "bullish" else (last["close"] - extreme)) / atr
     span = max(1e-12, last["high"] - last["low"])
-    rejection_wick = ((min(last["open"], last["close"]) - last["low"]) / span if direction == "bullish"
-                      else (last["high"] - max(last["open"], last["close"])) / span)
+    # Exhaustion at a bullish high is an upper-wick rejection; exhaustion
+    # at a bearish low is a lower-wick rejection.
+    rejection_wick = ((last["high"] - max(last["open"], last["close"])) / span if direction == "bullish"
+                      else (min(last["open"], last["close"]) - last["low"]) / span)
     adverse_close = last["close"] < last["open"] if direction == "bullish" else last["close"] > last["open"]
     near_extreme = distance <= 0.75
     components["extreme_rejection"] = 20 if near_extreme and adverse_close and rejection_wick >= 0.38 else 12 if near_extreme and adverse_close else 0
@@ -127,5 +129,5 @@ def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> di
         "extension_atr_diagnostic_only": round(extension, 3),
         "cmf20": round(cmf, 4) if cmf is not None else None, "reversal_votes": reversal_votes,
         "reason": "multi_signal_hourly_fatigue_with_reversal_confirmation" if blocked and reversal else "multi_signal_hourly_fatigue" if blocked else None,
-        "method": "directional_convergent_exhaustion_v3_closed_1h",
+        "method": "directional_convergent_exhaustion_v4_closed_1h",
     }
