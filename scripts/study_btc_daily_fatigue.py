@@ -87,14 +87,18 @@ def main():
         open_candidate=[x for x in active if x not in gated_candidate]
         on_coins=[a for row in gated_candidate for a in row["assets"]]
         off_coins=[a for row in open_candidate for a in row["assets"]]
-        healthy_on=[a for a in on_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)]
-        healthy_off=[a for a in off_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)]
+        coin_flags_on=[a for a in on_coins if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2]
+        coin_flags_off=[a for a in off_coins if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2]
+        healthy_on=[a for a in on_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2)]
+        healthy_off=[a for a in off_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2)]
         candidate_gate_comparison.append({
           "btc_rule":"score>="+str(threshold)+"_and_evidence_groups>="+str(min_groups),
           "gated_market_hours":len(gated_candidate),"market_hours":len(active),
           "gate_rate":round(len(gated_candidate)/len(active),4) if active else None,
           "median_aligned_coin_candidate_fatigue_rate_when_gate_on":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)/len(row["assets"]) for row in gated_candidate]),3) if gated_candidate else None,
           "median_aligned_coin_candidate_fatigue_rate_when_gate_off":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)/len(row["assets"]) for row in open_candidate]),3) if open_candidate else None,
+          "candidate_coin_fatigue_rate_when_btc_gate_on":round(len(coin_flags_on)/len(on_coins),4) if on_coins else None,
+          "candidate_coin_fatigue_rate_when_btc_gate_off":round(len(coin_flags_off)/len(off_coins),4) if off_coins else None,
           "healthy_coin_hours_blocked_by_btc_gate":len(healthy_on),
           "median_healthy_coin_next12_favorable_atr_when_gate_on":round(statistics.median([a["next12_favorable_atr"] for a in healthy_on]),3) if healthy_on else None,
           "median_healthy_coin_next12_adverse_atr_when_gate_on":round(statistics.median([a["next12_adverse_atr"] for a in healthy_on]),3) if healthy_on else None,
@@ -115,7 +119,7 @@ def main():
       "median_next12_favorable_atr_when_gate_off":med(open_rows,"median_next12_favorable_atr"),
       "median_next12_adverse_atr_when_gate_on":med(gated,"median_next12_adverse_atr"),
       "median_next12_adverse_atr_when_gate_off":med(open_rows,"median_next12_adverse_atr"),
-      "candidate_coin_rule":"score >=55 and >=3 independent evidence groups; reversal is not a standalone block",
+      "candidate_coin_rule":"score >=55 and >=2 independent evidence groups; reversal is not a standalone block",
       "candidate_gate_comparison":candidate_gate_comparison,
       "limitations":["The universe is dynamically sourced from Kraken eligible crypto perpetuals, matching Engine 1; other Engine 2 eligibility filters and top-20 selection are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's 1H candles only when its production 1H regime agrees with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
     }
