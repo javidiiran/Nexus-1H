@@ -7,6 +7,7 @@ from typing import Any
 
 from .engine1 import _closed_candles, _ema, _atr, _macd, _rsi, _bollinger, _dmi_adx, _structure
 from .market_data import KrakenPublicClient
+from .fatigue_guard import evaluate_hourly_fatigue
 
 SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
 LEVERAGE = 10.0
@@ -645,6 +646,17 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "reason": "Closed 1H/15M history is insufficient for a structural plan."})
         return result
 
+    fatigue = evaluate_hourly_fatigue(h1, direction)
+    result["hourly_fatigue_guard"] = fatigue
+    if fatigue.get("blocked"):
+        result.update({
+            "status": "blocked_fatigue",
+            "signal_gate_status": "hourly_fatigue_guard_blocked",
+            "plan_status": "hourly_fatigue_or_reversal_detected",
+            "reason": "محافظ خستگی/برگشت یک‌ساعته در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
+        })
+        return result
+
     h1_closes = [x["close"] for x in h1]
     h1_e20, h1_e50 = _ema(h1_closes, 20), _ema(h1_closes, 50)
     h1_momentum = h1_closes[-1] / h1_closes[-7] - 1.0 if h1_closes[-7] else 0.0
@@ -1249,6 +1261,7 @@ class EntryTradePlanner:
             plan["lower_timeframe_data_fetch_failed"] = {
                 "5m": symbol in fail_5m, "1m": symbol in fail_1m,
             }
+            plan["hourly_fatigue_guard"] = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard")
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
             plan["daily_mover_top10_aligned"] = candidate.get("daily_mover_top10_aligned", False)
