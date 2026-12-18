@@ -13,10 +13,29 @@ class HourlyFatigueGuardTests(unittest.TestCase):
     def test_healthy_trend_is_not_blocked_by_extension_or_macd_alone(self):
         result=evaluate_hourly_fatigue(candles_from_closes([100+i*0.5 for i in range(100)]),"bullish")
         self.assertFalse(result["blocked"]); self.assertEqual(result["evidence_group_count"],1)
-    def test_late_bullish_rollover_with_structure_loss_is_blocked(self):
+    def test_reversal_vote_without_score_60_is_diagnostic_only(self):
         closes=[100+i*0.45 for i in range(80)]+[135.55,136.0,136.2,136.1,135.6,134.9,134.2,133.7,133.1,132.7,132.1,131.8,131.5,131.2,130.9,130.6,130.3,130.0,129.7,129.4]
         result=evaluate_hourly_fatigue(candles_from_closes(closes),"bullish")
-        self.assertTrue(result["blocked"]); self.assertGreaterEqual(result["evidence_group_count"],2)
+        self.assertTrue(result["reversal_confirmed"])
+        self.assertEqual(result["score"],57)
+        self.assertFalse(result["blocked"])
+
+    def test_convergent_bullish_top_rejection_is_blocked(self):
+        closes=[100+i*0.4 for i in range(100)]
+        rows=candles_from_closes(closes)
+        last=closes[-1]
+        additions=[
+            {"open":last,"high":last+0.3,"low":last-0.2,"close":last+0.1,"volume":1000.0},
+            {"open":last+0.1,"high":last+0.4,"low":last-0.1,"close":last+0.2,"volume":1000.0},
+            {"open":last+0.2,"high":last+0.6,"low":last-0.2,"close":last+0.05,"volume":1000.0},
+            {"open":last+0.25,"high":last+0.65,"low":last-0.15,"close":last+0.15,"volume":1000.0},
+        ]
+        for row in additions:
+            rows.append({"time":len(rows)*3_600_000,**row})
+        result=evaluate_hourly_fatigue(rows,"bullish")
+        self.assertGreaterEqual(result["score"],60)
+        self.assertGreaterEqual(result["evidence_group_count"],2)
+        self.assertTrue(result["blocked"])
     def test_smooth_trend_with_small_noise_is_not_blocked(self):
         result=evaluate_hourly_fatigue(candles_from_closes([100+i*0.3+math.sin(i/2)*0.1 for i in range(100)]),"bullish")
         self.assertFalse(result["blocked"])
