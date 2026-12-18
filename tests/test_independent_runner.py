@@ -1091,7 +1091,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
                 ({"events": []}, "pending-sha"),
-            ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}, "candidate_windows": {}}, "state-sha"),
             ]):
                 run_engine3_cycle("token", "owner/repo")
@@ -1136,7 +1135,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
                 ({"events": []}, "pending-sha"),
-            ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}}, "state-sha"),
             ],
         ):
@@ -1181,7 +1179,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
                 ({"events": []}, "archive-sha"),
                 ({"events": []}, "pending-sha"),
-            ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {"resolved-1": {
                     "symbol": "PF_TESTUSD", "direction": "bullish",
                     "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
@@ -1622,8 +1619,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"events": []}, "pending-sha"),
-                ({"events": []}, "pending-sha"),
-            ({"events": []}, "pending-sha"),
                     ({"events": []}, "archive-current"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
