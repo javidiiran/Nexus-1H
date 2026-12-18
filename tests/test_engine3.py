@@ -507,11 +507,11 @@ class EngineThreeTests(unittest.TestCase):
 
 
 
-    def test_three_confirmations_are_not_blocked_by_missing_stop_target(self):
-        candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
+    def test_staged_planner_records_missing_stop_target_after_live_1h_alignment(self):
+        candles = [candle(self.now - (70-i)*60000, 110-i*0.1) for i in range(70)]
         confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": None}
         with patch("nexus.engine3._closed_candles", return_value=candles), \
-             patch("nexus.engine3._ema", side_effect=lambda values, period: 110.0 if period == 20 else 100.0), \
+             patch("nexus.engine3._ema", side_effect=lambda values, period: 90.0 if period == 20 else 100.0), \
              patch("nexus.engine3._ema_series", return_value=[100.0] * 70), \
              patch("nexus.engine3._atr", return_value=1.0), \
              patch("nexus.engine3._recent_15m_protective_stop", return_value=(None, None)), \
@@ -540,6 +540,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertFalse(result["structural_diagnostics"]["protective_stop_available"])
         self.assertFalse(result["structural_diagnostics"]["hourly_target_available"])
         self.assertTrue(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
+        self.assertTrue(result["asset_1h_trend_aligned"])
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
         now_ms = int(__import__("time").time() * 1000)
