@@ -81,6 +81,77 @@ def _e2_atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
     tr = _true_ranges(candles)
     return sum(tr[-period:]) / period if len(tr) >= period else None
 
+MAX_FAVORABLE_LEVEL_EXTENSION_ATR = 0.75
+MAX_COUNTER_MOVE_ATR = 0.50
+
+
+def _classify_level_position(
+    candles: list[dict[str, Any]], price: float, direction: str,
+    zone_low: float, zone_high: float, atr: float,
+) -> dict[str, Any]:
+    """Allow the level box and an early aligned departure; reject wrong-side, late and correcting moves."""
+    if direction not in ("bullish", "bearish") or atr <= 0 or zone_high <= zone_low:
+        return {"eligible": False, "state": "unknown", "reason": "invalid_level_geometry"}
+    if direction == "bullish" and price < zone_low:
+        return {"eligible": False, "state": "wrong_side", "reason": "price_below_bullish_support"}
+    if direction == "bearish" and price > zone_high:
+        return {"eligible": False, "state": "wrong_side", "reason": "price_above_bearish_resistance"}
+
+    extension = max(0.0, (price - zone_high) / atr if direction == "bullish"
+                   else (zone_low - price) / atr)
+    recent = candles[-4:] if len(candles) >= 4 else candles
+    last = candles[-1] if candles else {}
+    previous = candles[-2] if len(candles) >= 2 else {}
+    end_close = last.get("close")
+    last_directional = bool(previous and (
+        (last.get("close", 0) > last.get("open", 0) and last.get("close", 0) > previous.get("close", 0))
+        if direction == "bullish" else
+        (last.get("close", 0) < last.get("open", 0) and last.get("close", 0) < previous.get("close", 0))
+    ))
+    start_close = recent[0].get("close") if recent else None
+    move_3bar_atr = ((end_close - start_close) / atr if direction == "bullish"
+                     else (start_close - end_close) / atr) if start_close is not None and end_close is not None else 0.0
+    moving_toward = bool(last_directional and move_3bar_atr >= 0.05)
+    counter_move_atr = 0.0
+    if len(recent) >= 2 and end_close is not None:
+        if direction == "bullish":
+            counter_move_atr = max(0.0, (max(x.get("high", x.get("close", 0)) for x in recent) - end_close) / atr)
+        else:
+            counter_move_atr = max(0.0, (end_close - min(x.get("low", x.get("close", 0)) for x in recent)) / atr)
+    counter_correction = bool(extension >= 0.15 and counter_move_atr >= MAX_COUNTER_MOVE_ATR
+                               and not last_directional)
+    if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
+        state, reason, eligible = "overextended", "price_too_far_beyond_1h_level", False
+    elif counter_correction:
+        state, reason, eligible = "counter_correction", "directional_departure_already_correcting", False
+    elif extension > 0 and not moving_toward:
+        state, reason, eligible = "weak_departure", "favorable_exit_without_directional_start", False
+    elif extension > 0:
+        closed_beyond = (end_close > zone_high if direction == "bullish" else end_close < zone_low)
+        state = "early_directional_exit" if closed_beyond else "initial_directional_move"
+        reason, eligible = None, True
+    elif moving_toward:
+        state, reason, eligible = "inside_box_directional_start", None, True
+    else:
+        state, reason, eligible = "inside_box_range", None, True
+    proximity_score = {
+        "inside_box_range": 8.0,
+        "inside_box_directional_start": 16.0,
+        "initial_directional_move": 17.0,
+        "early_directional_exit": 20.0,
+    }.get(state, 0.0)
+    if extension > 0 and eligible:
+        proximity_score *= max(0.0, 1.0 - extension / MAX_FAVORABLE_LEVEL_EXTENSION_ATR * 0.35)
+    return {
+        "eligible": eligible, "state": state, "reason": reason,
+        "distance_atr": round(extension, 4), "extension_atr": round(extension, 4),
+        "counter_move_atr": round(counter_move_atr, 4), "move_3bar_atr": round(move_3bar_atr, 4),
+        "moving_toward_signal": moving_toward, "last_closed_candle_directional": last_directional,
+        "proximity_score": round(proximity_score, 3),
+        "max_favorable_extension_atr": MAX_FAVORABLE_LEVEL_EXTENSION_ATR,
+    }
+
+
 
 def _e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
     if len(candles) < period * 2 + 1:
@@ -254,7 +325,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                            if independent else 0.0)
 
     candidates = []
-    nearby_outside_box = False
+    rejected_position_reasons = []
     for cluster in clusters:
         points = sorted(cluster["points"], key=lambda x: x["index"])
         if not points:
@@ -325,16 +396,14 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         fib_dist = abs(level - fib) / atr if fib is not None else None
         fib_score = 7.0 * _clamp(1.0 - fib_dist / 0.9) if fib_dist is not None else 0.0
 
-        # Engine 2 admits a coin only while its live price is actually inside
-        # the 1H support/resistance box. Near-zone prices remain unselected;
-        # otherwise Engine 3 would immediately invalidate them on the same rule.
-        distance = max(0.0, (low_box - price) / atr if price < low_box
-                       else (price - high_box) / atr if price > high_box else 0.0)
-        if distance > 0.0:
-            if distance <= 2.0:
-                nearby_outside_box = True
+        # Keep the level itself and only a fresh, directionally-starting departure.
+        # Wrong-side breaks, weak exits, counter-corrections and >0.75 ATR extensions are rejected.
+        position = _classify_level_position(candles, price, direction, low_box, high_box, atr)
+        if not position.get("eligible"):
+            rejected_position_reasons.append(position.get("reason") or "invalid_level_position")
             continue
-        proximity_score = 18.0
+        distance = position.get("distance_atr", 0.0)
+        proximity_score = float(position.get("proximity_score") or 0.0)
         structural_score = (touch_score + reaction_score + freshness_score +
                             volume_score + displacement_score + vwap_score + fib_score)
         score = min(100.0, structural_score + proximity_score)
@@ -361,15 +430,13 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 "independent_price_tests": len(points), "lookback_hours": len(window),
                 "pivot_confirmation": "deferred_to_engine3",
             },
-            "price_position": "inside_box" if distance == 0 else
-                              "above_box" if price > high_box else "below_box",
-            "reason": None if distance == 0 else "near_1h_support_box" if side == "low"
-                      else "near_1h_resistance_box",
+            "price_position": position.get("state"),
+            "level_position": position,
+            "reason": position.get("reason"),
         })
     if not candidates:
-        return {"qualified": False, "reason": (
-            "price_not_inside_1h_zone" if nearby_outside_box else "no_structural_1h_price_area"
-        )}
+        reason = rejected_position_reasons[0] if rejected_position_reasons else "no_structural_1h_price_area"
+        return {"qualified": False, "reason": reason}
     return max(candidates, key=lambda x: x["selection_score"])
 
 
@@ -484,7 +551,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False, btc_timing: dict[str, Any] | None = None,
                  direction_override: str | None = None) -> dict[str, Any]:
-    """Rank BTC-aligned 1H support/resistance zones with live price inside the box."""
+    """Rank BTC-aligned 1H support/resistance zones near the level or in an early directional departure."""
     symbol = str(asset.get("symbol") or "UNKNOWN").upper()
     direction = direction_override if _directional(direction_override) else "unknown"
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
@@ -591,8 +658,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "allowed_price_box_low": zone.get("zone_low"), "allowed_price_box_high": zone.get("zone_high"),
         "supply_demand_zone_low": zone.get("zone_low"), "supply_demand_zone_high": zone.get("zone_high"),
         "current_price": price, "distance_atr": zone.get("distance_atr"),
-        "zone_score": zone.get("zone_score"), "pivot_shape": "deferred_to_engine3",
-        "price_box_rule": "live_price_must_be_inside_fixed_1h_support_resistance_box; pivot_confirmation_deferred_to_engine3",
+        "atr": zone.get("atr"), "zone_score": zone.get("zone_score"),
+        "level_position": zone.get("level_position") or {},
+        "price_position": zone.get("price_position"),
+        "max_favorable_extension_atr": MAX_FAVORABLE_LEVEL_EXTENSION_ATR,
+        "pivot_shape": "deferred_to_engine3",
+        "price_box_rule": "inside_1h_level_or_early_directional_departure_with_max_0.75_atr_extension; wrong_side_or_counter_correction_rejected",
     }
     return {
         "symbol": symbol, "direction": direction,
