@@ -26,7 +26,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Replay last 7 days of closed 1H candles for the fixed 50-symbol universe
+      - name: Replay last 7 days of closed 1H candles across the live Kraken crypto perpetual universe
         env:
           FATIGUE_REPLAY_LOOKBACK_HOURS: "840"
           FATIGUE_REPLAY_EVAL_HOURS: "168"
