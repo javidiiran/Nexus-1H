@@ -100,14 +100,15 @@ def github_read_json(path: str) -> Any:
 
 
 def send_asset_chart_photos(
-    symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True
+    symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True,
+    level_ranges: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Send chart images and keep the menu on the final report part, including failures."""
     if not BOT_TOKEN or not CHAT_ID:
         return
     from nexus.telegram_charts import fetch_asset_charts
     unique = list(dict.fromkeys(str(symbol).upper() for symbol in symbols if symbol))
-    images, failures = fetch_asset_charts(unique)
+    images, failures = fetch_asset_charts(unique, level_ranges=level_ranges)
     available = [symbol for symbol in unique if images.get(symbol)]
     upload_failures: dict[str, str] = {}
     for index, symbol in enumerate(available):
@@ -254,6 +255,14 @@ def send_market_report() -> None:
         )
 
 
+def _safe_float(value: Any) -> float | None:
+    try:
+        number = float(value)
+        return number if number == number and abs(number) != float("inf") else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     report_size = "۲۰"
@@ -369,9 +378,63 @@ def send_top20_candidates() -> None:
     for item in candidates:
         lines.append(format_asset_summary(item))
     send_report("\n".join(lines), include_menu=False)
-    # The report remains a read-only snapshot; charts are fetched separately from Kraken.
-    send_asset_chart_photos(["PF_XBTUSD", "PF_XAUTUSD"] + [item.get("symbol") for item in candidates],
-                            "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها")
+    # Draw only the global allowed price window for each selected 1H level.
+    # This is a chart-only annotation; it does not change Engine 2 selection.
+    from nexus.engine2 import _hourly_swing_zone, MAX_FAVORABLE_LEVEL_EXTENSION_ATR
+
+    def chart_range(zone: dict[str, Any], direction: str) -> dict[str, Any] | None:
+        low = _safe_float(zone.get("zone_low", zone.get("supply_demand_zone_low")))
+        high = _safe_float(zone.get("zone_high", zone.get("supply_demand_zone_high")))
+        center = _safe_float(zone.get("box_center"))
+        atr = _safe_float(zone.get("atr"))
+        if None in (low, high, center, atr) or atr <= 0 or high <= low:
+            return None
+        if direction == "bullish":
+            allowed_low, allowed_high = low, center + MAX_FAVORABLE_LEVEL_EXTENSION_ATR * atr
+        elif direction == "bearish":
+            allowed_low, allowed_high = center - MAX_FAVORABLE_LEVEL_EXTENSION_ATR * atr, high
+        else:
+            return None
+        if allowed_high <= allowed_low:
+            return None
+        return {
+            "low": allowed_low, "high": allowed_high, "direction": direction,
+            "box_low": low, "box_high": high, "box_center": center, "atr": atr,
+        }
+
+    level_ranges: dict[str, dict[str, Any]] = {}
+    chart_symbols: list[str] = []
+    for item in candidates:
+        symbol = str(item.get("symbol") or "").upper()
+        direction = str(item.get("direction") or "").lower()
+        setup = item.get("swing_setup") if isinstance(item.get("swing_setup"), dict) else {}
+        discovery = item.get("discovery_setup") if isinstance(item.get("discovery_setup"), dict) else {}
+        zone = discovery.get("zone") if isinstance(discovery.get("zone"), dict) else {}
+        level = chart_range(setup, direction) or chart_range(zone, direction)
+        if symbol and level:
+            chart_symbols.append(symbol)
+            level_ranges[symbol] = level
+
+    # BTC and XAUT are included only when their own 1H level is currently
+    # qualified by the same direction/price-location rules.
+    for symbol, asset in (
+        ("PF_XBTUSD", engine1_context.get("btc") or {}),
+        ("PF_XAUTUSD", (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}),
+    ):
+        if not gate_open or permitted_direction not in ("bullish", "bearish"):
+            continue
+        zone = _hourly_swing_zone(asset, permitted_direction)
+        if zone.get("qualified"):
+            level = chart_range(zone, permitted_direction)
+            if level:
+                chart_symbols.append(symbol)
+                level_ranges[symbol] = level
+
+    send_asset_chart_photos(
+        chart_symbols,
+        "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها",
+        level_ranges=level_ranges,
+    )
 
 
 def _tehran_report_time(value: Any) -> str:
