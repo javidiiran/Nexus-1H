@@ -660,8 +660,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({
             "status": "blocked_fatigue",
             "signal_gate_status": "hourly_fatigue_guard_blocked",
-            "plan_status": "hourly_fatigue_or_reversal_detected",
-            "reason": "محافظ خستگی/برگشت همگرا در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
+            "plan_status": "hourly_fatigue_guard_blocked",
+            "reason": "محافظ خستگی همگرا در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
         })
         return result
 
