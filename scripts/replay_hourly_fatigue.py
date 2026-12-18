@@ -3,8 +3,11 @@ from __future__ import annotations
 import csv
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nexus.market_data import KrakenPublicClient
 from nexus.fatigue_guard import evaluate_hourly_fatigue
