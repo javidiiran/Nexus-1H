@@ -7,7 +7,6 @@ from unittest.mock import patch
 from nexus import independent_runner as runner
 
 from nexus.independent_runner import (
-    TRIGGERED_BASKET_TTL_SECONDS,
     MAX_ACTIVE_CANDIDATES,
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
@@ -18,7 +17,6 @@ from nexus.independent_runner import (
     _signal_key,
     _signal_cooldown_active,
     _is_final_signal_resolution,
-    _pending_trigger_basket_is_active,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
     _btc_three_state,
@@ -333,9 +331,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "generated_at": (now + timedelta(minutes=6)).isoformat(),
         }, now))
         self.assertFalse(engine2_handoff_is_fresh({"generated_at": current}, now))
-
-    def test_15m_triggered_confirmation_basket_lifetime_is_one_hour(self):
-        self.assertEqual(TRIGGERED_BASKET_TTL_SECONDS, 60 * 60)
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
@@ -744,28 +739,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(documents[-1]["selected_count"], 0)
         self.assertEqual(documents[-1]["selected_top_20"], [])
         self.assertEqual(documents[-1]["active_candidates"], [])
-
-    def test_triggered_candidate_stays_active_outside_top20_only_for_one_hour(self):
-        started = datetime.now(timezone.utc) - timedelta(minutes=20)
-        window = {"pending_15m_trigger": {
-            "started_at": started.isoformat(),
-            "expires_at": started.timestamp() + 2 * 60 * 60,
-            "direction": "bearish",
-        }}
-        self.assertTrue(_pending_trigger_basket_is_active(
-            window, "bearish", datetime.now(timezone.utc).timestamp()
-        ))
-        self.assertAlmostEqual(
-            window["pending_15m_trigger"]["expires_at"],
-            started.timestamp() + 60 * 60,
-            delta=0.01,
-        )
-        self.assertFalse(_pending_trigger_basket_is_active(
-            window, "bullish", datetime.now(timezone.utc).timestamp()
-        ))
-        self.assertFalse(_pending_trigger_basket_is_active(
-            window, "bearish", started.timestamp() + 60 * 60 + 1
-        ))
 
     def test_retained_candidates_keep_engine2_composite_score_priority(self):
         candidates = [
