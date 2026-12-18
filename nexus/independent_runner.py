@@ -1044,7 +1044,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A changed BTC 1H direction clears old candidates. A closed 1H admission
-    # stage stops new admissions but does not erase incumbents inside their 1H box.
+    # BTC lifecycle stage is report-only; direction and freshness alone gate admission.
     btc_regime = ((context.get("btc") or {}).get("regime_analysis") or {})
     btc_1h_profile = (btc_regime.get("timeframes") or {}).get("1h") or {}
     hourly_direction = str(
