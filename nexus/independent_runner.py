@@ -1930,7 +1930,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             })
             window = candidate_windows.get(candidate_id) or {}
             window.pop("pending_15m_trigger", None)
-            window["15m_trigger_latched"] = False
+            window.pop("15m_trigger_latched", None)
             candidate_windows.pop(candidate_id, None)
             resolved[candidate_id] = {
                 "symbol": symbol, "direction": direction,
@@ -2185,7 +2185,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "waiting_for_15m_trigger", "waiting_for_5m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_trend_alignment", "waiting_for_asset_1h_trend_alignment",
             "waiting_for_asset_4h_trend_alignment", "waiting_for_final_btc_gate",
-            "waiting_for_btc_1h_direction", "waiting_for_two_post_trigger_confirmations",
+            "waiting_for_btc_1h_direction",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
             "live_ticker_unavailable"
