@@ -420,6 +420,32 @@ def _intraday_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any
     return found[0] if found else {"qualified": False}
 
 
+def _aggregate_six_hour_candles(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate complete, contiguous closed 1H candles into UTC-aligned 6H bars."""
+    buckets: dict[int, list[dict[str, Any]]] = {}
+    six_hours_ms = 6 * 60 * 60 * 1000
+    for candle in candles:
+        stamp = int(candle["time"])
+        buckets.setdefault(stamp // six_hours_ms, []).append(candle)
+    aggregated = []
+    for bucket, rows in sorted(buckets.items()):
+        rows = sorted(rows, key=lambda row: row["time"])
+        if len(rows) != 6 or any(
+            rows[index]["time"] - rows[index - 1]["time"] != ONE_HOUR_MS
+            for index in range(1, len(rows))
+        ):
+            continue
+        aggregated.append({
+            "time": bucket * six_hours_ms,
+            "open": rows[0]["open"],
+            "high": max(row["high"] for row in rows),
+            "low": min(row["low"] for row in rows),
+            "close": rows[-1]["close"],
+            "volume": sum(row.get("volume") or 0.0 for row in rows),
+        })
+    return aggregated
+
+
 def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     daily = asset.get("daily_trend") or {}
     h1 = (asset.get("timeframes") or {}).get("1h") or {}
@@ -429,16 +455,27 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     h1_dmi = h1.get("dmi_adx14") or {}
     h1_adx = _number(h1_dmi.get("adx"))
     h1_er = _number(h1.get("efficiency_ratio_14"))
+    six_hour_candles = _aggregate_six_hour_candles(_hourly_candles(asset))
+    six_hour_dmi = _e2_dmi_adx(six_hour_candles, 14)
+    six_hour_closes = [row["close"] for row in six_hour_candles]
+    six_hour_adx = _number(six_hour_dmi.get("adx"))
+    six_hour_er = _e2_efficiency_ratio(six_hour_closes, 14)
     d_align = _aligned(direction, daily.get("plus_di14", (daily.get("dmi_adx14") or {}).get("plus_di")),
                        daily.get("minus_di14", (daily.get("dmi_adx14") or {}).get("minus_di")))
     h_align = _aligned(direction, h1_dmi.get("plus_di"), h1_dmi.get("minus_di"))
+    six_hour_align = _aligned(direction, six_hour_dmi.get("plus_di"), six_hour_dmi.get("minus_di"))
     daily_strength = 0.5*_clamp((daily_adx or 0)/40)+0.5*(daily_er or 0)
+    six_hour_strength = 0.5*_clamp((six_hour_adx or 0)/40)+0.5*(six_hour_er or 0)
     hourly_strength = 0.5*_clamp((h1_adx or 0)/40)+0.5*(h1_er or 0)
     daily_strength *= 1.0 if d_align is True else 0.55 if d_align is None else 0.25
+    six_hour_strength *= 1.0 if six_hour_align is True else 0.55 if six_hour_align is None else 0.25
     hourly_strength *= 1.0 if h_align is True else 0.55 if h_align is None else 0.25
+    smoothness = 0.40*daily_strength + 0.30*six_hour_strength + 0.30*hourly_strength
     return {
-        "score": round(100*(0.55*daily_strength+0.45*hourly_strength), 2),
+        "score": round(100*smoothness, 2),
         "daily": {"adx": daily_adx, "er": daily_er, "di_aligned": d_align},
+        "6h": {"adx": six_hour_adx, "er": six_hour_er, "di_aligned": six_hour_align,
+               "closed_candles": len(six_hour_candles)},
         "1h": {"adx": h1_adx, "er": h1_er, "di_aligned": h_align},
         "4h": {"direction": h4.get("direction"), "trend_score": h4.get("trend_score")},
     }
@@ -497,9 +534,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     aligned_return = (daily_return or 0.0) * (1 if direction == "bullish" else -1)
     # Daily ADX/ER and hourly ADX/ER are major ranking features, not gates.
     daily_adx_er = 0.5*_clamp((quality["daily"].get("adx") or 0)/40)+0.5*(quality["daily"].get("er") or 0)
+    six_hour_adx_er = 0.5*_clamp((quality["6h"].get("adx") or 0)/40)+0.5*(quality["6h"].get("er") or 0)
     hourly_adx_er = 0.5*_clamp((quality["1h"].get("adx") or 0)/40)+0.5*(quality["1h"].get("er") or 0)
     mover_score = 10.0*_clamp(max(0.0, aligned_return)/12.0)
-    adx_er_score = 18.0*daily_adx_er+12.0*hourly_adx_er
+    adx_er_score = 18.0*daily_adx_er+6.0*six_hour_adx_er+6.0*hourly_adx_er
     zone_score = 25.0*_clamp((zone.get("zone_score") or 0)/100.0)
     confirmation_score = 20.0*_clamp((reversal.get("confirmation_count") or 0)/4.0)
     h1_confluence = 4.0 if h1.get("direction") == direction else 2.0 if not _directional(h1.get("direction")) else 0.0
@@ -517,8 +555,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     components = {
         "aligned_daily_return_24h": round(mover_score, 3),
         "daily_adx_er": round(18*daily_adx_er, 3),
-        "hourly_adx_er": round(12*hourly_adx_er, 3),
-        "daily_adx_er_priority": round(100.0*daily_adx_er + 50.0*hourly_adx_er, 3),
+        "six_hour_adx_er": round(6*six_hour_adx_er, 3),
+        "hourly_adx_er": round(6*hourly_adx_er, 3),
+        "daily_adx_er_priority": round(100.0*daily_adx_er, 3),
+        "multi_timeframe_adx_er_smoothness": quality["score"],
+        "aligned_24h_return_pct": round(aligned_return, 4),
         "zone_quality": round(zone_score, 3),
         "turn_confirmation": round(confirmation_score, 3),
         "1h_trend_confluence": h1_confluence,
@@ -527,9 +568,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "technical_rating": round(rating_score, 3),
         "daily_adx": quality["daily"].get("adx"),
         "daily_er": quality["daily"].get("er"),
+        "six_hour_adx": quality["6h"].get("adx"),
+        "six_hour_er": quality["6h"].get("er"),
         "hourly_adx": quality["1h"].get("adx"),
         "hourly_er": quality["1h"].get("er"),
-        "aligned_24h_return_pct": round(aligned_return, 4),
     }
     micro = _intraday_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
     if micro.get("qualified"):
@@ -713,7 +755,7 @@ class TrendIntelligenceEngine:
                 "ranking_priority": ["BTC_1H_direction", "asset_1H_and_4H_direction_alignment",
                                      "live_price_inside_1h_support_resistance_box",
                                      "directional_fatigue_guard", "aligned_24h_return",
-                                     "daily_and_hourly_ADX_ER", "closed_1h_turn_confirmation",
+                                     "daily_6h_1h_ADX_ER_smoothness", "closed_1h_turn_confirmation",
                                      "zone_quality", "liquidity"],
                 "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
                                   "hourly_adx_er": 12, "zone_quality": 25,
