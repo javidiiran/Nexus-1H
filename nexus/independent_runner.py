@@ -1680,6 +1680,9 @@ def _update_signal_archive_price_checkpoints(
     cleared_time = parse_time(cleared_at)
     due_symbols = set()
     for event in archive_events:
+        # Legacy rich records remain untouched; checkpoints apply only to new compact records.
+        if event.get("candidate_id") or event.get("signal_id"):
+            continue
         stamp = parse_time(event.get("signal_at"))
         symbol = str(event.get("symbol") or "").upper()
         if stamp is None or not symbol or (cleared_time and stamp <= cleared_time):
@@ -1696,6 +1699,8 @@ def _update_signal_archive_price_checkpoints(
         return False
     changed = False
     for event in archive_events:
+        if event.get("candidate_id") or event.get("signal_id"):
+            continue
         stamp = parse_time(event.get("signal_at"))
         symbol = str(event.get("symbol") or "").upper()
         price = prices.get(symbol)
@@ -1718,6 +1723,7 @@ def _update_signal_archive_price_checkpoints(
 
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str,
+    cleared_at: str | None = None,
 ) -> int:
     """Deliver signal text once, then retry its three required chart images independently."""
     delivered_count = 0
