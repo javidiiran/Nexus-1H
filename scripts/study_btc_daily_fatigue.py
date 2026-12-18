@@ -105,6 +105,34 @@ def main():
           "median_healthy_coin_next12_favorable_atr_when_gate_off":round(statistics.median([a["next12_favorable_atr"] for a in healthy_off]),3) if healthy_off else None,
           "median_healthy_coin_next12_adverse_atr_when_gate_off":round(statistics.median([a["next12_adverse_atr"] for a in healthy_off]),3) if healthy_off else None
         })
+    breadth_gate_comparison=[]
+    for btc_threshold in (45,50):
+      for breadth_threshold in (0.01,0.03,0.05,0.10):
+        gated_breadth=[x for x in active if
+          (x.get("btc_1h_fatigue_score") or 0)>=btc_threshold and
+          (x.get("btc_1h_fatigue_evidence_group_count") or 0)>=2 and
+          x.get("aligned_asset_fatigue_rate",0)>=breadth_threshold]
+        open_breadth=[x for x in active if x not in gated_breadth]
+        on_assets=[a for row in gated_breadth for a in row["assets"]]
+        off_assets=[a for row in open_breadth for a in row["assets"]]
+        healthy_on=[a for a in on_assets if not ((a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2)]
+        healthy_off=[a for a in off_assets if not ((a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2)]
+        breadth_gate_comparison.append({
+          "btc_rule":"score>="+str(btc_threshold)+"_and_evidence_groups>=2",
+          "aligned_coin_fatigue_breadth_minimum":breadth_threshold,
+          "gated_market_hours":len(gated_breadth),"market_hours":len(active),
+          "gate_rate":round(len(gated_breadth)/len(active),4) if active else None,
+          "aligned_coin_hours_blocked":len(on_assets),
+          "healthy_coin_hours_blocked":len(healthy_on),
+          "median_all_gated_coins_next12_favorable_atr":round(statistics.median([a["next12_favorable_atr"] for a in on_assets]),3) if on_assets else None,
+          "median_all_gated_coins_next12_adverse_atr":round(statistics.median([a["next12_adverse_atr"] for a in on_assets]),3) if on_assets else None,
+          "median_healthy_gated_coins_next12_favorable_atr":round(statistics.median([a["next12_favorable_atr"] for a in healthy_on]),3) if healthy_on else None,
+          "median_healthy_gated_coins_next12_adverse_atr":round(statistics.median([a["next12_adverse_atr"] for a in healthy_on]),3) if healthy_on else None,
+          "median_healthy_open_coins_next12_favorable_atr":round(statistics.median([a["next12_favorable_atr"] for a in healthy_off]),3) if healthy_off else None,
+          "median_healthy_open_coins_next12_adverse_atr":round(statistics.median([a["next12_adverse_atr"] for a in healthy_off]),3) if healthy_off else None,
+          "healthy_gated_share_adverse_ge_1_atr":round(sum(a["next12_adverse_atr"]>=1 for a in healthy_on)/len(healthy_on),3) if healthy_on else None,
+          "healthy_open_share_adverse_ge_1_atr":round(sum(a["next12_adverse_atr"]>=1 for a in healthy_off)/len(healthy_off),3) if healthy_off else None
+        })
     summary={
       "study":"BTC 1H fatigue global gate vs per-coin aligned 1H fatigue",
       "generated_at_utc":datetime.now(timezone.utc).isoformat(),"universe":len(symbols),
@@ -121,6 +149,7 @@ def main():
       "median_next12_adverse_atr_when_gate_off":med(open_rows,"median_next12_adverse_atr"),
       "candidate_coin_rule":"score >=60 and >=2 independent evidence groups; reversal is not a standalone block",
       "candidate_gate_comparison":candidate_gate_comparison,
+      "btc_coin_breadth_gate_comparison":breadth_gate_comparison,
       "limitations":["The universe is dynamically sourced from Kraken eligible crypto perpetuals, matching Engine 1; other Engine 2 eligibility filters and top-20 selection are not reconstructed.","BTC direction and BTC fatigue are both evaluated on closed 1H candles using production classifiers.","Asset fatigue is evaluated directionally on each coin's 1H candles only when its production 1H regime agrees with BTC 1H.","Forward 12h movement grades decisions only; it is not used by either classifier.","The BTC 1H global gate is hypothetical and has not been installed in Engine 2."]
     }
     out=Path("artifacts/btc-1h-fatigue-study"); out.mkdir(parents=True,exist_ok=True)
