@@ -525,7 +525,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
     # Score the opportunity only after both location and early-turn evidence.
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
-        "score": 0.0, "daily": {}, "1h": {}, "4h": {},
+        "score": 0.0, "daily": {}, "6h": {}, "1h": {}, "4h": {},
     }
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
@@ -714,7 +714,10 @@ class TrendIntelligenceEngine:
             item["score"] = round(min(100.0, item["score"]+item["priority_bonus"]), 2)
         eligible.sort(key=lambda x: (
             bool(x.get("daily_mover_top10_aligned")),
+            (x.get("components") or {}).get("aligned_24h_return_pct", 0.0)
+                if x.get("daily_mover_top10_aligned") else 0.0,
             (x.get("components") or {}).get("daily_adx_er", 0.0),
+            (x.get("components") or {}).get("multi_timeframe_adx_er_smoothness", 0.0),
             x.get("score", 0.0),
             (x.get("components") or {}).get("zone_quality", 0.0),
             x.get("quote_volume_24h") or 0.0,
