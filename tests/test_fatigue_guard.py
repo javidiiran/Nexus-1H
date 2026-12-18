@@ -23,6 +23,22 @@ class HourlyFatigueGuardTests(unittest.TestCase):
     def test_bearish_guard_is_directional(self):
         result=evaluate_hourly_fatigue(candles_from_closes([200-i*0.5 for i in range(100)]),"bearish")
         self.assertFalse(result["blocked"])
+    def test_bullish_fatigue_uses_upper_wick_rejection(self):
+        closes=[100+i*0.4 for i in range(100)]
+        rows=candles_from_closes(closes)
+        previous=closes[-2]
+        rows[-1].update({"open":previous+0.1,"high":previous+0.3,"low":previous-0.05,"close":previous+0.05})
+        result=evaluate_hourly_fatigue(rows,"bullish")
+        self.assertEqual(result["components"]["extreme_rejection"],20)
+
+    def test_bearish_fatigue_uses_lower_wick_rejection(self):
+        closes=[200-i*0.4 for i in range(100)]
+        rows=candles_from_closes(closes)
+        previous=closes[-2]
+        rows[-1].update({"open":previous-0.1,"high":previous+0.05,"low":previous-0.3,"close":previous-0.05})
+        result=evaluate_hourly_fatigue(rows,"bearish")
+        self.assertEqual(result["components"]["extreme_rejection"],20)
+
     def test_missing_history_returns_unknown(self):
         result=evaluate_hourly_fatigue(candles_from_closes([100+i for i in range(30)]),"bullish")
         self.assertEqual(result["status"],"unknown"); self.assertIsNone(result["score"])
