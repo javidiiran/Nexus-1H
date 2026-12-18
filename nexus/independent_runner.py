@@ -1347,9 +1347,13 @@ def _final_signal_geometry(
         leverage = 10.0
     margin_loss = risk_pct * float(leverage) if risk_pct is not None else None
 
-    # Missing/crossed SL or missing 1H target is reported as unavailable;
-    # neither is an extra signal gate. Final issuance depends on the staged
-    # 15M -> 5M -> 1M confirmations, matching BTC 1H direction and live price.
+    # A final signal must carry the agreed structural risk levels: stop beyond
+    # the 15M swing and at least one intact 1H target in the signal direction.
+    # Reward/risk and leverage exposure remain diagnostics, not extra vetoes.
+    if stop is None:
+        return {"valid": False, "reason": "حد ضرر معتبر پشت سویینگ ۱۵دقیقه در سمت درست قیمت زنده موجود نیست."}
+    if not targets:
+        return {"valid": False, "reason": "هیچ هدف ساختاری معتبر یک‌ساعته در جهت سیگنال و فراتر از قیمت ورود زنده موجود نیست."}
     return {
         "valid": True, "entry_price": entry, "stop_loss": stop,
         "targets": targets, "risk_distance": risk_distance,
@@ -1853,7 +1857,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "5m_lookback_closed_candles": 7,
             "1m_filter": "directional_trend_alignment_only",
         }
-        if not trigger15.get("confirmed"):
+        if plan.get("asset_1h_trend_aligned") is False:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+                "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید مجدد روند، ورود متوقف است.",
+            })
+        elif not trigger15.get("confirmed"):
             plan.update({
                 "status": "waiting_confirmation",
                 "signal_gate_status": "waiting_for_15m_trigger",
@@ -1938,6 +1948,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": "swing_box_exit", "resolved_at": utc_now().isoformat(),
                 "swing_setup": dict(candidate.get("swing_setup") or {}),
             }
+            continue
+        if plan.get("asset_1h_trend_aligned") is False:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+                "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
+            })
             continue
         # No one-hour trigger latch: both 15M and 5M triggers must still be
         # present in their own rolling seven-closed-candle windows. The signal
@@ -2158,8 +2175,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_status = "waiting_for_structural_target"
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("signal_gate_status") in (
-            "waiting_for_15m_trigger", "waiting_for_5m_alignment",
-            "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
+            "waiting_for_15m_trigger", "waiting_for_5m_trigger", "waiting_for_5m_alignment",
+            "waiting_for_1m_trend_alignment", "waiting_for_asset_1h_trend_alignment",
+            "waiting_for_final_btc_gate",
             "waiting_for_btc_1h_direction", "waiting_for_two_post_trigger_confirmations",
             "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
@@ -2169,8 +2187,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_status = plan.get("signal_gate_status")
             signal_gate_reason = plan.get("reason") or "شرط مرحله‌ای ورود هنوز کامل نشده است."
         elif plan.get("status") == "waiting_confirmation":
-            signal_gate_status = "waiting_for_structural_setup"
-            signal_gate_reason = plan.get("reason") or "ستاپ ساختاری هنوز کامل نیست."
+            signal_gate_status = plan.get("signal_gate_status") or "waiting_for_structural_setup"
+            signal_gate_reason = plan.get("reason") or "شرط مرحله‌ای ورود هنوز کامل نشده است."
         else:
             signal_gate_status = str(plan.get("status") or "unknown")
             signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
@@ -2192,6 +2210,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
                 "btc_1h_gate_active": bool(btc_gate.get("active")),
                 "btc_1h_gate_direction": btc_gate.get("direction"),
+                "asset_1h_trend_aligned": plan.get("asset_1h_trend_aligned"),
+                "asset_4h_context_supports_direction": plan.get("four_hour_context_supports_direction"),
                 "btc_direction_matches": bool(
                     (btc_gate.get("direction") == "bullish" and
                      str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
