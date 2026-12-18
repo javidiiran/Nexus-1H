@@ -88,15 +88,15 @@ def main():
         on_coins=[a for row in gated_candidate for a in row["assets"]]
         off_coins=[a for row in open_candidate for a in row["assets"]]
         coin_flags_on=[a for a in on_coins if (a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2]
-        coin_flags_off=[a for a in off_coins if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2]
-        healthy_on=[a for a in on_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2)]
-        healthy_off=[a for a in off_coins if not ((a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=2)]
+        coin_flags_off=[a for a in off_coins if (a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2]
+        healthy_on=[a for a in on_coins if not ((a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2)]
+        healthy_off=[a for a in off_coins if not ((a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2)]
         candidate_gate_comparison.append({
           "btc_rule":"score>="+str(threshold)+"_and_evidence_groups>="+str(min_groups),
           "gated_market_hours":len(gated_candidate),"market_hours":len(active),
           "gate_rate":round(len(gated_candidate)/len(active),4) if active else None,
-          "median_aligned_coin_candidate_fatigue_rate_when_gate_on":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)/len(row["assets"]) for row in gated_candidate]),3) if gated_candidate else None,
-          "median_aligned_coin_candidate_fatigue_rate_when_gate_off":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=55 and (a.get("asset_evidence_group_count") or 0)>=3)/len(row["assets"]) for row in open_candidate]),3) if open_candidate else None,
+          "median_aligned_coin_candidate_fatigue_rate_when_gate_on":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2)/len(row["assets"]) for row in gated_candidate]),3) if gated_candidate else None,
+          "median_aligned_coin_candidate_fatigue_rate_when_gate_off":round(statistics.median([sum(1 for a in row["assets"] if (a.get("asset_score") or 0)>=60 and (a.get("asset_evidence_group_count") or 0)>=2)/len(row["assets"]) for row in open_candidate]),3) if open_candidate else None,
           "candidate_coin_fatigue_rate_when_btc_gate_on":round(len(coin_flags_on)/len(on_coins),4) if on_coins else None,
           "candidate_coin_fatigue_rate_when_btc_gate_off":round(len(coin_flags_off)/len(off_coins),4) if off_coins else None,
           "healthy_coin_hours_blocked_by_btc_gate":len(healthy_on),
