@@ -104,7 +104,13 @@ def _classify_level_position(
     signed_center_distance_atr = ((price - box_center) / atr if direction == "bullish"
                                   else (box_center - price) / atr)
     center_distance_atr = abs(price - box_center) / atr
-    extension = max(0.0, signed_center_distance_atr)
+    # A price that is still inside the allowed box is not an extension,
+    # even when it is on the signal-facing side of the midpoint. The ATR
+    # distance is measured from the box center only after price exits the box.
+    outside_favorable_edge = (
+        price > zone_high if direction == "bullish" else price < zone_low
+    )
+    extension = max(0.0, signed_center_distance_atr) if outside_favorable_edge else 0.0
     recent = candles[-6:] if len(candles) >= 6 else candles
     last = candles[-1] if candles else {}
     previous = candles[-2] if len(candles) >= 2 else {}
