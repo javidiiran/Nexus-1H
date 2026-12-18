@@ -411,17 +411,28 @@ def send_top20_candidates() -> None:
         discovery = item.get("discovery_setup") if isinstance(item.get("discovery_setup"), dict) else {}
         zone = discovery.get("zone") if isinstance(discovery.get("zone"), dict) else {}
         level = chart_range(setup, direction) or chart_range(zone, direction)
-        if symbol and level:
+        if not level and direction in ("bullish", "bearish"):
+            source_asset = (
+                engine1_context.get("btc") or {}
+                if symbol == "PF_XBTUSD"
+                else (engine1_context.get("assets") or {}).get(symbol) or {}
+            )
+            recovered_zone = _hourly_swing_zone(source_asset, direction)
+            if recovered_zone.get("qualified"):
+                level = chart_range(recovered_zone, direction)
+        if symbol:
             chart_symbols.append(symbol)
-            level_ranges[symbol] = level
+            if level:
+                level_ranges[symbol] = level
 
     # BTC and XAUT are included only when their own 1H level is currently
-    # qualified by the same direction/price-location rules.
+    # qualified by the same direction/price-location rules. If already in
+    # the selected list, its candidate-specific range above is authoritative.
     for symbol, asset in (
         ("PF_XBTUSD", engine1_context.get("btc") or {}),
         ("PF_XAUTUSD", (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}),
     ):
-        if not gate_open or permitted_direction not in ("bullish", "bearish"):
+        if symbol in chart_symbols or not gate_open or permitted_direction not in ("bullish", "bearish"):
             continue
         zone = _hourly_swing_zone(asset, permitted_direction)
         if zone.get("qualified"):
