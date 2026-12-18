@@ -173,7 +173,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "setup_ready", result.get("reason"))
         self.assertEqual(result["trigger"], "healthy_pullback_continuation")
         self.assertLess(result["entry"], result["current_reference_price"])
-        self.assertEqual(result["entry_basis"], "preserved_existing_setup_formula")
+        self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
         self.assertEqual(LEVERAGE, 10.0)
         self.assertEqual(result["leverage_assumption"], 10.0)
         self.assertEqual(result["recommended_leverage"], 10.0)
