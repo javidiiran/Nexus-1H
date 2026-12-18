@@ -144,7 +144,8 @@ def main():
                              "blocked_bars":0,"first_block_utc":None,"first_block_score":None})
     out=Path("artifacts/hourly-fatigue-replay")
     out.mkdir(parents=True,exist_ok=True)
-    raw_out = [{"symbol": symbol, **row} for symbol in SYMBOLS for row in normalize(candles.get(symbol, []))]\n    for name, rows in (("raw_ohlcv.csv",raw_out),("coin_summary.csv",coin_out),("bar_replay.csv",bars_out)):
+    raw_out = [{"symbol": symbol, **row} for symbol in SYMBOLS for row in normalize(candles.get(symbol, []))]
+    for name, rows in (("raw_ohlcv.csv",raw_out),("coin_summary.csv",coin_out),("bar_replay.csv",bars_out)):
         if rows:
             with (out/name).open("w",newline="",encoding="utf-8") as f:
                 w=csv.DictWriter(f,fieldnames=list(rows[0].keys()))
