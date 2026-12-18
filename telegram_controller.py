@@ -605,6 +605,7 @@ def send_signal_archive_report() -> None:
             "daily_adx_er_top10": event.get("daily_adx_er_top10", False),
             "hourly": event.get("hourly") or {},
             "daily_return_24h_pct": event.get("daily_return_24h_pct"),
+            "hourly_fatigue_guard": event.get("hourly_fatigue_guard") or {},
         }
         direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
         targets = event.get("targets") or {}
