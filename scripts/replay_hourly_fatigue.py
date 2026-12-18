@@ -29,6 +29,40 @@ def normalize(raw):
             continue
     return [unique[t] for t in sorted(unique)]
 
+def rule_metrics(rows, threshold=None, min_groups=2, persistence=1, use_current=False):
+    grouped={}
+    for row in rows:
+        grouped.setdefault((row["symbol"],row["direction"]),[]).append(row)
+    events=[]
+    from datetime import timedelta
+    for group in grouped.values():
+        group.sort(key=lambda x:x["time_utc"])
+        mask=[bool(x.get("blocked")) if use_current else
+              (int(x.get("score") or 0)>=threshold and int(x.get("evidence_group_count") or 0)>=min_groups)
+              for x in group]
+        stamps=[datetime.fromisoformat(x["time_utc"]) for x in group]
+        for i, active in enumerate(mask):
+            if not active or i+1<persistence: continue
+            start=i-persistence+1
+            if not all(mask[start:i+1]): continue
+            if any(stamps[j+1]-stamps[j] != timedelta(hours=1) for j in range(start,i)): continue
+            if start>0 and mask[start-1] and stamps[start]-stamps[start-1] == timedelta(hours=1):
+                continue
+            events.append(group[i])
+    if not events: return {"events":0,"coins":0}
+    def med(key):
+        values=[float(x[key]) for x in events if x.get(key) is not None]
+        return round(sorted(values)[len(values)//2],3) if values else None
+    return {
+        "events":len(events),"coins":len({x["symbol"] for x in events}),
+        "median_next12_favorable_atr":med("next12_favorable_atr"),
+        "median_next12_adverse_atr":med("next12_adverse_atr"),
+        "median_next12_directional_close_atr":med("next12_directional_close_atr"),
+        "share_favorable_le_0_75_atr":round(sum(float(x["next12_favorable_atr"])<=0.75 for x in events)/len(events),3),
+        "share_adverse_ge_1_atr":round(sum(float(x["next12_adverse_atr"])>=1.0 for x in events)/len(events),3),
+        "share_directional_close_negative":round(sum(float(x["next12_directional_close_atr"])<0 for x in events)/len(events),3),
+    }
+
 def main():
     lookback = int(os.getenv("FATIGUE_REPLAY_LOOKBACK_HOURS","840"))
     eval_hours = int(os.getenv("FATIGUE_REPLAY_EVAL_HOURS","168"))
@@ -120,6 +154,19 @@ def main():
     def median(rows,key):
         vals=sorted(x[key] for x in rows if x.get(key) is not None)
         return round(vals[len(vals)//2],3) if vals else None
+    candidate_comparison=[]
+    candidate_comparison.append({"rule":"current_production","threshold":None,"minimum_groups":None,
+                                 "persistence_closed_1h_bars":1,
+                                 **rule_metrics(bars_out,use_current=True)})
+    for threshold in (50,55,60,65,70):
+        for minimum_groups in (2,3):
+            for persistence in (1,2):
+                candidate_comparison.append({
+                    "rule":"score_and_independent_evidence_groups",
+                    "threshold":threshold,"minimum_groups":minimum_groups,
+                    "persistence_closed_1h_bars":persistence,
+                    **rule_metrics(bars_out,threshold,minimum_groups,persistence)
+                })
     summary={
         "study":"Causal 1H directional fatigue replay across the live Kraken crypto perpetual universe",
         "generated_at_utc":datetime.now(timezone.utc).isoformat(),
@@ -138,6 +185,7 @@ def main():
         "fatigue_method":"directional_convergent_exhaustion_v2_closed_1h",
         "production_classifier":"nexus.btc_regime._classify_timeframe on causal closed 1H history",
         "production_block_rule":"score >=55 and >=2 independent evidence groups, OR confirmed reversal",
+        "candidate_rule_comparison":candidate_comparison,
         "limitations":[
           "Universe is dynamically obtained from Kraken's current eligible crypto perpetual ticker list, matching Engine 1's universe source.",
           "Each coin is evaluated in its own production 1H direction; neutral/unknown regimes are not counted.",
