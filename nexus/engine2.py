@@ -454,11 +454,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     candles = _hourly_candles(asset)
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
     zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False, "reason": "btc_1h_direction_unavailable"}
-    # Engine 2 admits only an in-box location. Pivot/reversal confirmation
-    # belongs to Engine 3 and must not veto an otherwise valid in-box candidate.
-    reversal = {
+    # A closed 1H directional turn is measured as ranking evidence. It
+    # improves priority for an early setup but does not become a brittle
+    # all-or-nothing admission filter; Engine 3 owns the actual entry trigger.
+    reversal = _hourly_reversal(asset, direction, zone) if _directional(direction) else {
         "qualified": False, "continuation_confirmed": False,
-        "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
+        "confirmation_count": 0, "reason": "btc_1h_direction_unavailable",
+        "confirmations": {},
     }
     fatigue = evaluate_hourly_fatigue(candles, direction) if _directional(direction) else {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False}
     tfs = asset.get("timeframes") or {}
@@ -703,19 +705,21 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance areas and applies a directional fatigue/reversal guard before ranking; score >=40 is held out of the final list pending review; score >=60 or confirmed reversal is a hard rejection. Engine 3 revalidates the guard before entry. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
+                "policy": "BTC 1H direction is the sole permitted direction. New candidates require the asset's own 1H and 4H directions to match BTC 1H, a live price inside its 1H support/resistance box, and a non-blocked directional fatigue guard. A closed 1H turn (price action, RSI, MACD histogram, CMF) contributes to ranking rather than acting as an extra hard gate. Fatigue score >=40 is held out; confirmed reversal is a hard rejection. Engine 3 revalidates fatigue before entry. Daily/1H ADX-ER, aligned 24h change, 1H turn, zone quality and liquidity rank eligible candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["BTC_1H_direction", "1h_price_interaction_area", "soft_price_proximity_up_to_2_ATR",
-                                     "aligned_24h_return",
-                                     "daily_and_hourly_ADX_ER", "zone_quality", "liquidity"],
+                "ranking_priority": ["BTC_1H_direction", "asset_1H_and_4H_direction_alignment",
+                                     "live_price_inside_1h_support_resistance_box",
+                                     "directional_fatigue_guard", "aligned_24h_return",
+                                     "daily_and_hourly_ADX_ER", "closed_1h_turn_confirmation",
+                                     "zone_quality", "liquidity"],
                 "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
                                   "hourly_adx_er": 12, "zone_quality": 25,
                                   "turn_confirmation": 20, "4h_confluence": 8,
                                   "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Directional 1H fatigue/reversal guard runs before ranking; score >=60 or confirmed reversal blocks admission. Price may be inside or up to 2 ATR away, with distance scored continuously. Pivot/entry confirmation remains in Engine 3.",
+                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. New admission requires price inside the 1H box and matching asset 1H/4H directions. Directional fatigue scores >=40 and confirmed reversals block admission; a closed 1H turn is a ranking feature. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
             },
             "universe_count": len(assets), "scored_count": len(scoring_assets),
             "eligible_count": len(eligible), "selected_count": len(selected),
