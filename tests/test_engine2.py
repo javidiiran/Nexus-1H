@@ -134,6 +134,9 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertTrue(ranged["eligible"])
         self.assertEqual(ranged["state"], "inside_box_range")
         self.assertEqual(starting["state"], "inside_box_directional_start")
+        self.assertAlmostEqual(ranged["center_distance_atr"], 0.0, places=4)
+        self.assertAlmostEqual(starting["center_distance_atr"], 0.1, places=4)
+        self.assertAlmostEqual(starting["distance_atr"], 0.1, places=4)
         self.assertGreater(starting["proximity_score"], ranged["proximity_score"])
 
     def test_level_position_allows_early_exit_and_rejects_late_or_corrective_move(self):
@@ -155,6 +158,8 @@ class Engine2RewriteTests(unittest.TestCase):
         wrong_side = _classify_level_position(rising, 99.8, "bullish", 100.0, 101.0, 1.0)
         self.assertTrue(early["eligible"])
         self.assertEqual(early["state"], "early_directional_exit")
+        self.assertAlmostEqual(early["center_distance_atr"], 0.7, places=4)
+        self.assertAlmostEqual(early["distance_atr"], 0.7, places=4)
         self.assertFalse(late["eligible"])
         self.assertEqual(late["state"], "overextended")
         self.assertFalse(correcting["eligible"])
