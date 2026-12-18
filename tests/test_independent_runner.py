@@ -142,8 +142,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIsNotNone(unavailable)
         self.assertEqual(unavailable["price_check_status"], "unavailable_preserved")
 
-
-    @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
     def test_candidate_level_window_allows_early_departure_but_not_overextension(self):
         candidate = {
             "direction": "bullish",
@@ -175,6 +173,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertFalse(_candidate_swing_box_status(candidate, 102.2))
 
+    @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
     def test_final_signal_time_is_rendered_in_tehran_with_elapsed_age(self, now):
         local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
         self.assertEqual(local_time, "2026-12-16 15:30:00")
@@ -1096,7 +1095,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(state_docs)
         self.assertEqual(state_docs[-1]["candidate_windows"], {})
         resolved = state_docs[-1]["resolved_candidates"]["exit-live-1"]
-        self.assertEqual(resolved["reason"], "swing_box_exit")
+        self.assertEqual(resolved["reason"], "level_departure_invalid")
         self.assertEqual(resolved["swing_setup"], candidate["swing_setup"])
         self.assertTrue(status_docs)
         self.assertEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
@@ -1141,7 +1140,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_1h_gate_active"])
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
-        candidate = {"swing_setup": {
+        candidate = {"direction": "bullish", "swing_setup": {
             "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}
