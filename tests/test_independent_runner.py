@@ -1859,7 +1859,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
-    def test_completed_three_confirmations_wait_when_no_structural_target_exists(
+    def test_completed_three_confirmations_issue_signal_when_no_structural_target_exists(
         self, save, planner_class, prices, btc_gate
     ):
         now = datetime.now(timezone.utc)
@@ -1905,9 +1905,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(plan["condition_status"]["structural_target_available"])
         self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
         self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
-        self.assertEqual(plan["signal_gate_status"], "waiting_for_valid_live_risk_geometry")
-        self.assertEqual(plan["status"], "waiting_confirmation")
-        self.assertEqual(statuses[-1]["signal_count"], 0)
+        self.assertEqual(plan["signal_gate_status"], "signal_issued")
+        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(statuses[-1]["signal_count"], 1)
         self.assertEqual(statuses[-1]["plans"][0]["targets"], {})
         self.assertTrue(btc_gate.called)
 
