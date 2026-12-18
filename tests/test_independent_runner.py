@@ -162,6 +162,28 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
         self.assertEqual(INTERVALS["engine3"], 30)
 
+    def test_top_daily_movers_rank_by_directional_daily_return_before_adx_er(self):
+        stronger_mover = {
+            "daily_mover_top10_aligned": True, "score": 60,
+            "components": {
+                "aligned_24h_return_pct": 9.0,
+                "daily_adx_er_priority": 35.0,
+                "multi_timeframe_adx_er_smoothness": 50.0,
+            },
+        }
+        stronger_adx = {
+            "daily_mover_top10_aligned": True, "score": 80,
+            "components": {
+                "aligned_24h_return_pct": 4.0,
+                "daily_adx_er_priority": 95.0,
+                "multi_timeframe_adx_er_smoothness": 90.0,
+            },
+        }
+        self.assertGreater(
+            runner._engine2_candidate_rank_key(stronger_mover),
+            runner._engine2_candidate_rank_key(stronger_adx),
+        )
+
     def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
         first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
         second = {"symbol": "PF_DUPUSD", "source_key": "weekly_basket", "direction": "bullish"}
