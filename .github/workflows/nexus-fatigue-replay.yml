@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "scripts/replay_hourly_fatigue.py"
+      - "nexus/fatigue_guard.py"
       - ".github/workflows/nexus-fatigue-replay.yml"
 
 permissions:
