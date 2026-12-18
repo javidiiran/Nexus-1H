@@ -854,7 +854,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._dispatch_engine2_refill", return_value=True)
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.load_json", return_value=({}, "state-sha"))
+    @patch("nexus.independent_runner.load_json", return_value=({"btc_lifecycle_1h_direction": "bullish", "btc_lifecycle_1h_stage_key": "bullish:early"}, "state-sha"))
     @patch("nexus.independent_runner._btc_summary", return_value={
         "direction_fa": "نزولی", "stage_fa": "ابتدای روند", "scan_allowed": True,
         "scan_reasons_fa": [],
@@ -870,7 +870,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }}}},
         }
         run_engine1_cycle("token", "owner/repo")
-        send.assert_not_called()  # First valid observation initializes the independent reporter.
+        send.assert_called_once()
+        self.assertIn("تغییر جهت", send.call_args.args[0])
+        self.assertFalse(send.call_args.kwargs["include_menu"])
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["btc_lifecycle_1h_direction"], "bearish")
