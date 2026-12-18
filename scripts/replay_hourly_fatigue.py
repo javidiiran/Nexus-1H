@@ -182,7 +182,7 @@ def main():
         "median_next12_adverse_atr_unblocked":median(open_rows,"next12_adverse_atr"),
         "median_next12_directional_close_atr_blocked":median(blocked,"next12_directional_close_atr"),
         "median_next12_directional_close_atr_unblocked":median(open_rows,"next12_directional_close_atr"),
-        "fatigue_method":"directional_convergent_exhaustion_v3_closed_1h",
+        "fatigue_method":"directional_convergent_exhaustion_v4_closed_1h",
         "production_classifier":"nexus.btc_regime._classify_timeframe on causal closed 1H history",
         "production_block_rule":"score >=55 and >=2 independent evidence groups; reversal is diagnostic only",
         "candidate_rule_comparison":candidate_comparison,
