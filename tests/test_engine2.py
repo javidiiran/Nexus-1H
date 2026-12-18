@@ -5,7 +5,7 @@ from unittest.mock import patch
 from nexus.engine2 import (
     TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_cmf,
     _e2_dmi_adx, _e2_efficiency_ratio, _e2_macd, _e2_rsi,
-    _hourly_candles, _hourly_swing_zone,
+    _hourly_candles, _hourly_swing_zone, _aggregate_six_hour_candles, _timeframe_quality,
 )
 
 
@@ -153,6 +153,15 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
         self.assertEqual(item["components"]["turn_confirmation"], 15.0)
         self.assertIn("rsi_turn", item["evidence"])
+
+    def test_daily_6h_and_1h_adx_er_quality_is_present(self):
+        asset = make_asset("bullish")
+        six_hour = _aggregate_six_hour_candles(_hourly_candles(asset))
+        self.assertEqual(len(six_hour), 20)
+        quality = _timeframe_quality(asset, "bullish")
+        self.assertIn("6h", quality)
+        self.assertIsNotNone(quality["6h"]["er"])
+        self.assertGreater(quality["score"], 0)
 
     def test_candidate_output_has_box_confirmation_and_rank_fields(self):
         asset=make_asset("bullish")
