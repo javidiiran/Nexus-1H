@@ -1054,6 +1054,25 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["paused_candidate_count"], 1)
         self.assertEqual(statuses[-1]["plans"], [])
 
+    def test_candidate_swing_box_departure_uses_box_center_atr(self):
+        candidate = {
+            "direction": "bullish",
+            "swing_setup": {
+                "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0,
+                "allowed_price_box_high": 101.0,
+                "atr": 1.0,
+                "level_position": {
+                    "state": "initial_directional_move",
+                    "moving_toward_signal": True,
+                },
+            },
+        }
+        self.assertTrue(runner._candidate_swing_box_status(candidate, 100.8))
+        # 101.2 is only 0.2 ATR beyond the upper edge, but 1.2 ATR from
+        # the box center, so it must be rejected by the agreed center rule.
+        self.assertFalse(runner._candidate_swing_box_status(candidate, 101.2))
+
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_EXITUSD": 102.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
