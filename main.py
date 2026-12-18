@@ -393,6 +393,7 @@ def build_entry_report(
     }
     gate_labels = {
         "waiting_for_15m_trigger": "منتظر تریگر ۱۵ دقیقه",
+        "waiting_for_5m_trigger": "تریگر ۱۵ دقیقه تأیید؛ منتظر تریگر ۵ دقیقه در هفت کندل اخیر",
         "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
         "waiting_for_1m_trend_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی روند یک‌دقیقه",
         "waiting_for_asset_1h_trend_alignment": "منتظر هم‌جهتی روند زنده و طبقه‌بندی‌شده یک‌ساعته ارز",
