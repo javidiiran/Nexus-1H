@@ -36,6 +36,15 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(rsi), 60)
         self.assertEqual(len(rsi_signal), 60)
 
+    def test_renders_allowed_level_range_without_changing_chart_dimensions(self):
+        image_bytes = render_asset_chart(
+            "PF_TESTUSD", candles(60), candles(60, 99.0), candles(80, 98.0),
+            level_range={"low": 108.0, "high": 114.0, "direction": "bearish"},
+        )
+        image = Image.open(BytesIO(image_bytes))
+        self.assertEqual(image.size, (1200, 1540))
+        self.assertEqual(image.format, "PNG")
+
     def test_rejects_insufficient_candle_history_instead_of_fabricating_chart(self):
         with self.assertRaises(ValueError):
             render_asset_chart("PF_TESTUSD", candles(10), candles(10), candles(10))
