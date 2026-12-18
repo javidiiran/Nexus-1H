@@ -43,7 +43,6 @@ INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
-TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -63,7 +62,6 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "direction": plan.get("direction"),
             "status": plan.get("status"),
             "signal_gate_status": plan.get("signal_gate_status"),
-            "triggered_basket_status": plan.get("triggered_basket_status"),
             "15m": bool((plan.get("15m_trigger") or {}).get("confirmed")),
             "5m": bool((plan.get("5m_alignment") or {}).get("confirmed")),
             "1m": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
@@ -141,26 +139,6 @@ def parse_time(value: str | None) -> datetime | None:
         return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
     except (TypeError, ValueError):
         return None
-
-def _pending_trigger_basket_is_active(window: dict[str, Any] | None,
-                                      direction: str, now_ts: float) -> bool:
-    """Keep a triggered candidate in Engine 2's handoff for its fixed one-hour basket."""
-    if not isinstance(window, dict):
-        return False
-    pending = window.get("pending_15m_trigger")
-    if not isinstance(pending, dict) or pending.get("direction") != direction:
-        return False
-    started = parse_time(pending.get("started_at"))
-    if started is None:
-        return False
-    deadline = started.timestamp() + TRIGGERED_BASKET_TTL_SECONDS
-    stored = pending.get("expires_at")
-    try:
-        pending["expires_at"] = min(float(stored), deadline) if stored is not None else deadline
-    except (TypeError, ValueError):
-        pending["expires_at"] = deadline
-    pending.setdefault("basket", "triggered_15m_confirmation_basket")
-    return float(pending["expires_at"]) > now_ts
 
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
@@ -1847,7 +1825,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         # checks are authoritative on every Engine 3 cycle.
         window = candidate_windows.get(cid) or {}
         window.pop("pending_15m_trigger", None)
-        window["15m_trigger_latched"] = False
+        window.pop("15m_trigger_latched", None)
         if plan.get("status") == "invalidated":
             continue
         trigger15 = plan.get("15m_trigger") or {};
@@ -2208,7 +2186,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "waiting_for_1m_trend_alignment", "waiting_for_asset_1h_trend_alignment",
             "waiting_for_asset_4h_trend_alignment", "waiting_for_final_btc_gate",
             "waiting_for_btc_1h_direction", "waiting_for_two_post_trigger_confirmations",
-            "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
             "live_ticker_unavailable"
@@ -2222,12 +2199,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_status = str(plan.get("status") or "unknown")
             signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
         candidate_window = candidate_windows.get(str(candidate.get("candidate_id") or "")) or {}
-        pending_trigger = candidate_window.get("pending_15m_trigger") or {}
-        trigger_started = parse_time(pending_trigger.get("started_at"))
-        trigger_deadline = (
-            trigger_started.timestamp() + TRIGGERED_BASKET_TTL_SECONDS
-            if trigger_started else None
-        )
         candidate_deadline = candidate.get("expires_at")
         published.update({
             "candidate_id": candidate.get("candidate_id"),
@@ -2261,11 +2232,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                     if isinstance(candidate_deadline, (int, float)) else None,
                 "candidate_seconds_remaining": max(0, int(float(candidate_deadline) - utc_now().timestamp()))
                     if isinstance(candidate_deadline, (int, float)) else None,
-                "trigger_basket_started_at": pending_trigger.get("started_at"),
-                "trigger_basket_expires_at": datetime.fromtimestamp(float(trigger_deadline), timezone.utc).isoformat()
-                    if trigger_deadline is not None else None,
-                "trigger_basket_seconds_remaining": max(0, int(trigger_deadline - utc_now().timestamp()))
-                    if trigger_deadline is not None else None,
             },
             "rank": candidate.get("rank"),
             "score": candidate.get("score"),
