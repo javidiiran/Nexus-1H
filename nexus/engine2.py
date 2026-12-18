@@ -514,7 +514,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if fatigue.get("status") == "unknown":
         rejects.append("hourly_fatigue_data_unavailable")
     elif fatigue.get("blocked"):
-        rejects.append("hourly_reversal_guard_blocked" if fatigue.get("reversal_confirmed") else "hourly_fatigue_guard_blocked")
+        rejects.append("hourly_fatigue_guard_blocked")
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
     if len(candles) < 80:
@@ -753,7 +753,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. New candidates require the asset's own 1H and 4H directions to match BTC 1H, a live price inside its 1H support/resistance box, and a convergent directional fatigue guard with complete closed-1H history. Unknown fatigue data fails closed. A closed 1H turn (price action, RSI, MACD histogram, CMF) contributes to ranking rather than acting as an extra hard gate. Fatigue blocks only at score >=55 with at least two independent evidence groups, or on confirmed reversal; EMA extension alone is diagnostic. Engine 3 revalidates fatigue before entry. Daily/1H ADX-ER, aligned 24h change, 1H turn, zone quality and liquidity rank eligible candidates.",
+                "policy": "BTC 1H direction is the sole permitted direction. New candidates require the asset's own 1H and 4H directions to match BTC 1H, a live price inside its 1H support/resistance box, and a convergent directional fatigue guard with complete closed-1H history. Unknown fatigue data fails closed. A closed 1H turn (price action, RSI, MACD histogram, CMF) contributes to ranking rather than acting as an extra hard gate. Fatigue blocks only at score >=55 with at least two independent evidence groups; reversal votes are diagnostic and cannot independently block. EMA extension alone is diagnostic. Engine 3 revalidates fatigue before entry. Daily/1H ADX-ER, aligned 24h change, 1H turn, zone quality and liquidity rank eligible candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
@@ -767,7 +767,7 @@ class TrendIntelligenceEngine:
                                   "hourly_adx_er": 12, "zone_quality": 25,
                                   "turn_confirmation": 20, "4h_confluence": 8,
                                   "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. New admission requires price inside the 1H box and matching asset 1H/4H directions. Convergent fatigue blocks at score >=55 with at least two independent evidence groups, or on confirmed reversal; unknown fatigue data fails closed. a closed 1H turn is a ranking feature. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
+                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. New admission requires price inside the 1H box and matching asset 1H/4H directions. Convergent fatigue blocks at score >=55 with at least two independent evidence groups; reversal votes are diagnostic and cannot independently block. Unknown fatigue data fails closed. a closed 1H turn is a ranking feature. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
             },
             "universe_count": len(assets), "scored_count": len(scoring_assets),
             "eligible_count": len(eligible), "selected_count": len(selected),
