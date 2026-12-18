@@ -31,25 +31,25 @@ def normalize(raw, interval):
 
 def main():
     client=KrakenPublicClient(timeout=25,workers=8)
-    # 30 days of 1H for BTC direction; 150 days of 1D for daily fatigue warm-up.
+    # 35 days of 1H and 300 days of 1D so the production regime classifier has its full EMA200 warm-up.
     hourly, hf=client.get_many_1h(["PF_XBTUSD"],lookback_hours=24*35)
-    daily, df=client.get_many_1d(["PF_XBTUSD"],lookback_days=150)
+    daily, df=client.get_many_1d(["PF_XBTUSD"],lookback_days=300)
     assets, af=client.get_many_1h(SYMBOLS,lookback_hours=24*35)
     btc1=normalize(hourly.get("PF_XBTUSD",[]),HOUR)
     btcD=normalize(daily.get("PF_XBTUSD",[]),DAY)
     asset_rows={s:normalize(assets.get(s,[]),HOUR) for s in SYMBOLS}
-    if len(btc1)<200 or len(btcD)<75: raise RuntimeError(f"BTC history insufficient: 1h={len(btc1)} 1d={len(btcD)}")
+    if len(btc1)<250 or len(btcD)<220: raise RuntimeError(f"BTC history insufficient: 1h={len(btc1)} 1d={len(btcD)}")
     eval_after=int(datetime.now(timezone.utc).timestamp()*1000)-24*27*HOUR
     daily_cache={}
     btc_hour_state={}
     for i,b in enumerate(btc1):
-        if b["time"]<eval_after or i<100: continue
+        if b["time"]<eval_after or i<220: continue
         state=_classify_timeframe(btc1[:i+1])
         btc_hour_state[b["time"]]=state.get("direction","unknown")
     daily_by_close=[(x["time"]+DAY,i) for i,x in enumerate(btcD)]
     aligned_rows=[]; btc_daily_events=[]
     for close_time,i in daily_by_close:
-        if close_time<eval_after-2*DAY or i<65: continue
+        if close_time<eval_after-2*DAY or i<220: continue
         hist=btcD[:i+1]
         trend=_classify_timeframe(hist)
         direction=trend.get("direction","unknown")
@@ -69,7 +69,7 @@ def main():
         aligned=[]
         for sym,rows in asset_rows.items():
             idx=next((j for j,x in enumerate(rows) if x["time"]==t),None)
-            if idx is None or idx<60: continue
+            if idx is None or idx<220: continue
             hist=rows[:idx+1]
             ar=_classify_timeframe(hist)
             adir=ar.get("direction","unknown")
