@@ -456,7 +456,17 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
     }
     fatigue = evaluate_hourly_fatigue(candles, direction) if _directional(direction) else {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False}
+    tfs = asset.get("timeframes") or {}
+    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
+    asset_1h_direction = str(h1.get("direction") or "").lower()
+    asset_4h_direction = str(h4.get("direction") or "").lower()
     rejects = []
+    # Nexus 1H: the asset's own 1H trend defines its direction and its 4H
+    # trend must confirm that same direction before it can enter the watchlist.
+    if h1.get("status") != "ok" or asset_1h_direction != direction:
+        rejects.append("asset_1h_trend_not_aligned_with_permitted_direction")
+    if h4.get("status") != "ok" or asset_4h_direction != direction:
+        rejects.append("asset_4h_trend_not_aligned_with_permitted_direction")
     if fatigue.get("blocked"):
         rejects.append("hourly_reversal_guard_blocked" if fatigue.get("reversal_confirmed") else "hourly_fatigue_guard_blocked")
     if asset.get("data_status") != "ok":
