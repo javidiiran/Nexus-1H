@@ -811,9 +811,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "four_hour_context_supports_direction": four_hour_context_supports_direction,
     })
 
-    # Structural SL/TP are calculated from 15M swing and 1H levels and are
-    # published as diagnostics when unavailable; they do not add a separate
-    # signal veto. The runner rechecks BTC 1H direction before final issuance.
+    # Structural SL/TP are calculated from the 15M swing and actual 1H levels.
+    # The runner requires a valid stop and at least one directional 1H target
+    # before final issuance; the 1M confirmation is directional EMA9 alignment.
     result["structural_diagnostics"] = {
         "protective_stop_available": stop is not None and stop_level is not None,
         "positive_structural_risk": risk is not None and risk > 0,
@@ -847,7 +847,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
                        "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت یک‌ساعته BTC باقی است."})
 
-    # The rolling 15M trigger -> 5M alignment -> 1M MACD sequence is
+    # The rolling 15M trigger -> 5M trigger -> 1M directional sequence is
     # the sole technical entry confirmation. Do not run or require the legacy
     # setup planner here: its separate volume and limit-touch gates duplicated
     # older entry rules and could veto a valid current trigger sequence.
