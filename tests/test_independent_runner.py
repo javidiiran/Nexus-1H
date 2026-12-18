@@ -1809,6 +1809,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(wide_stop_result["valid"], wide_stop_result)
         self.assertGreater(wide_stop_result["margin_loss_pct_at_recommended_leverage"], 30.0)
 
+    def test_final_signal_geometry_requires_a_valid_15m_stop_and_1h_target(self):
+        from nexus.independent_runner import _final_signal_geometry
+        missing_stop = _final_signal_geometry(
+            {"stop_loss": None, "targets": {"tp1": 105.0}}, 100.0, "bullish"
+        )
+        self.assertFalse(missing_stop["valid"])
+        self.assertIn("حد ضرر", missing_stop["reason"])
+        missing_target = _final_signal_geometry(
+            {"stop_loss": 95.0, "targets": {}}, 100.0, "bullish"
+        )
+        self.assertFalse(missing_target["valid"])
+        self.assertIn("هدف ساختاری", missing_target["reason"])
+
     def test_signal_gate_does_not_apply_live_price_or_risk_cap_as_extra_conditions(self):
         beyond_target = {
             "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
