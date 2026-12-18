@@ -1,4 +1,4 @@
-name: NEXUS 1H BTC Daily Fatigue Gate Study
+name: NEXUS 1H BTC Hourly Fatigue Gate Study
 on:
   workflow_dispatch:
   push:
@@ -22,12 +22,12 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Compare BTC daily fatigue with aligned coin exhaustion over 27 days
+      - name: Compare BTC 1H fatigue with aligned coin exhaustion over 7 days
         run: python scripts/study_btc_daily_fatigue.py
       - name: Upload BTC daily fatigue study
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-1h-btc-daily-fatigue-study
-          path: artifacts/btc-daily-fatigue-study/
+          name: nexus-1h-btc-hourly-fatigue-study
+          path: artifacts/btc-1h-fatigue-study/
           if-no-files-found: error
           retention-days: 30
