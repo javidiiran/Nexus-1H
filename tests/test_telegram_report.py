@@ -36,7 +36,7 @@ class TelegramReportTests(unittest.TestCase):
                     "status": "ok", "direction": "bullish", "stage": "early",
                 }}}}}
         )
-        self.assertIn("🟡🟣🟢 PF_TESTUSD", report)
+        self.assertIn("🟢🟡🟣 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertNotIn("شروع موج دوم", report)
         self.assertIn("⚪⚪⚪⚪⚪⚪", report)
