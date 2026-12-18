@@ -583,6 +583,8 @@ class TrendIntelligenceEngine:
         direction = str(hourly.get("direction") or "unknown").lower()
         stage = str(hourly.get("stage") or hourly.get("trend_lifecycle_stage") or "unknown").lower()
         reasons = []
+        if hourly.get("status") != "ok":
+            reasons.append("btc_1h_data_unavailable")
         if direction not in ("bullish", "bearish"):
             reasons.append("btc_1h_has_no_directional_trend")
         stamp = _number(hourly.get("last_closed_candle_time") or btc.get("last_closed_1h_candle_ms"))
@@ -591,12 +593,8 @@ class TrendIntelligenceEngine:
         age = int(time.time()*1000-stamp) if stamp is not None else None
         if age is None or age < -5*60*1000 or age > 2*60*60*1000:
             reasons.append("btc_1h_data_stale")
-        if stage in ("late", "range", "transition", "neutral"):
-            reasons.append("btc_1h_stage_not_tradeable")
-        elif stage not in ("early", "middle", "mid", "persistent", "unknown"):
-            reasons.append("btc_1h_stage_unknown")
-        if stage == "unknown":
-            reasons.append("btc_1h_stage_unknown")
+        # BTC permission is direction-only. Lifecycle stage is diagnostic metadata;
+        # it must never pause discovery while a valid directional trend exists.
         reasons = list(dict.fromkeys(reasons))
         stage_fa = {"early": "ابتدای روند", "middle": "میانه روند", "mid": "میانه روند",
                     "late": "انتهای روند", "range": "رنج", "transition": "گذار"}.get(stage, "نامشخص")
