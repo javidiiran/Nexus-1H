@@ -173,7 +173,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "setup_ready", result.get("reason"))
         self.assertEqual(result["trigger"], "healthy_pullback_continuation")
         self.assertLess(result["entry"], result["current_reference_price"])
-        self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
+        self.assertEqual(result["entry_basis"], "preserved_existing_setup_formula")
         self.assertEqual(LEVERAGE, 10.0)
         self.assertEqual(result["leverage_assumption"], 10.0)
         self.assertEqual(result["recommended_leverage"], 10.0)
@@ -252,7 +252,7 @@ class EngineThreeTests(unittest.TestCase):
         result = _plan_one(self.candidate, h1, m5, self.now)
         if result["status"] == "setup_ready":
             self.assertLess(result["limit_entry"], result["current_reference_price"])
-            self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
+            self.assertEqual(result["entry_basis"], "preserved_existing_setup_formula")
 
 
     def test_short_candidate_gets_limit_above_market_stop_above_swing_and_targets(self):
@@ -460,7 +460,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(result["entry_setup_confirmed"])
         self.assertEqual(result["stop_structure_timeframe"], "15m")
         self.assertEqual(result["stop_loss"], 106.0)
-        self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
+        self.assertEqual(result["entry_basis"], "preserved_existing_setup_formula")
         self.assertGreater(result["planned_entry"], 0)
         self.assertEqual(result["entry"], result["planned_entry"])
         self.assertLessEqual(result["planned_entry_zone"]["low"], result["planned_entry"])
