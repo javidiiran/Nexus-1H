@@ -811,6 +811,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "entry_status": "provisional_plan_until_all_confirmations_then_live_market_entry",
         "plan_status": "provisional_structural_plan",
         "higher_timeframe_direction_confirmed": higher_timeframe_ok,
+        "asset_1h_trend_aligned": bool(hourly_ok),
         "four_hour_context_direction": h4_direction,
         "four_hour_context_supports_direction": four_hour_context_supports_direction,
     })
@@ -825,7 +826,13 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "margin_loss_within_30pct": margin_loss is None or margin_loss <= 30.0,
         "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
     }
-    if not trigger15["confirmed"]:
+    if not hourly_ok:
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+            "reason": "روند زنده یک‌ساعته ارز دیگر هم‌جهت با جهت نامزد نیست؛ تا بازگشت هم‌جهتی، صدور سیگنال متوقف است.",
+        })
+    elif not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
                        "reason": "منتظر وقوع تریگر ۱۵ دقیقه‌ای؛ حد ضرر و اهداف صرفاً اطلاعات برنامه‌ریزی هستند."})
     elif not align5["confirmed"]:
@@ -1301,7 +1308,7 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "Engine2 snapshot requires asset 1H and 4H direction alignment; Engine3 rechecks the same candidate metadata before planning",
+                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "Engine2 requires asset 1H and 4H direction alignment; Engine3 revalidates the live 1H direction before signal issuance",
                 "reversal_confirmation": "closed_15m_MACD_histogram_or_SQZMOM_counter_move_turn_or_MACD_line_signal_cross_plus_RSI_EMA_or_DMI_support_and_volume_at_least_0.65x; then_closed_5m_directional_trigger_with_followthrough; finally_1m_EMA9_directional_trend_alignment_only",
                 "smc_confirmation": "closed_15m_directional_order_block_displacement_with_volume_at_least_0.65x_then_5m_alignment_and_1m_MACD_confirmation",
                 "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout"],
