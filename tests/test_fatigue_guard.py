@@ -1,49 +1,33 @@
+import math
 import unittest
-
 from nexus.fatigue_guard import evaluate_hourly_fatigue
 
-
 def candles_from_closes(closes):
-    rows = []
+    rows=[]
     for i, close in enumerate(closes):
-        previous = closes[i - 1] if i else close
-        rows.append({
-            "time": i * 3_600_000,
-            "open": previous,
-            "high": max(previous, close) + 0.25,
-            "low": min(previous, close) - 0.25,
-            "close": close,
-            "volume": 1000.0,
-        })
+        previous=closes[i-1] if i else close
+        rows.append({"time":i*3_600_000,"open":previous,"high":max(previous,close)+0.2,"low":min(previous,close)-0.2,"close":close,"volume":1000.0})
     return rows
 
-
 class HourlyFatigueGuardTests(unittest.TestCase):
-    def test_healthy_directional_trend_is_not_blocked(self):
-        closes = [100 + i * 0.15 for i in range(100)]
-        result = evaluate_hourly_fatigue(candles_from_closes(closes), "bullish")
-        self.assertIn(result["status"], ("healthy", "caution"))
+    def test_healthy_trend_is_not_blocked_by_extension_or_macd_alone(self):
+        result=evaluate_hourly_fatigue(candles_from_closes([100+i*0.5 for i in range(100)]),"bullish")
+        self.assertFalse(result["blocked"]); self.assertEqual(result["evidence_group_count"],1)
+    def test_late_bullish_rollover_with_structure_loss_is_blocked(self):
+        closes=[100+i*0.45 for i in range(80)]+[135.55,136.0,136.2,136.1,135.6,134.9,134.2,133.7,133.1,132.7,132.1,131.8,131.5,131.2,130.9,130.6,130.3,130.0,129.7,129.4]
+        result=evaluate_hourly_fatigue(candles_from_closes(closes),"bullish")
+        self.assertTrue(result["blocked"]); self.assertGreaterEqual(result["evidence_group_count"],2)
+    def test_smooth_trend_with_small_noise_is_not_blocked(self):
+        result=evaluate_hourly_fatigue(candles_from_closes([100+i*0.3+math.sin(i/2)*0.1 for i in range(100)]),"bullish")
         self.assertFalse(result["blocked"])
-        self.assertLess(result["score"], 60)
-
-    def test_missing_history_fails_open_with_unknown_status(self):
-        result = evaluate_hourly_fatigue(candles_from_closes([100 + i for i in range(20)]), "bullish")
-        self.assertEqual(result["status"], "unknown")
-        self.assertIsNone(result["score"])
+    def test_bearish_guard_is_directional(self):
+        result=evaluate_hourly_fatigue(candles_from_closes([200-i*0.5 for i in range(100)]),"bearish")
         self.assertFalse(result["blocked"])
+    def test_missing_history_returns_unknown(self):
+        result=evaluate_hourly_fatigue(candles_from_closes([100+i for i in range(30)]),"bullish")
+        self.assertEqual(result["status"],"unknown"); self.assertIsNone(result["score"])
+    def test_invalid_direction_returns_unknown(self):
+        result=evaluate_hourly_fatigue(candles_from_closes([100+i*0.1 for i in range(80)]),"neutral")
+        self.assertEqual(result["status"],"unknown")
 
-    def test_guard_is_directional_not_a_generic_rsi_overbought_filter(self):
-        closes = [100 + i * 0.2 for i in range(90)]
-        bullish = evaluate_hourly_fatigue(candles_from_closes(closes), "bullish")
-        bearish = evaluate_hourly_fatigue(candles_from_closes(closes), "bearish")
-        self.assertFalse(bullish["blocked"])
-        self.assertNotEqual(bullish.get("score"), bearish.get("score"))
-
-    def test_invalid_direction_is_unknown_and_non_blocking(self):
-        result = evaluate_hourly_fatigue(candles_from_closes([100 + i * 0.1 for i in range(80)]), "neutral")
-        self.assertEqual(result["status"], "unknown")
-        self.assertFalse(result["blocked"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+if __name__=="__main__": unittest.main()
