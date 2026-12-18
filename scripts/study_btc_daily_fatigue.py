@@ -38,7 +38,7 @@ def main():
     # BTC regime and fatigue are evaluated strictly on closed 1H candles.
     hourly, hf=client.get_many_1h(["PF_XBTUSD"],lookback_hours=24*35)
     assets, af=client.get_many_1h(symbols,lookback_hours=24*35)
-    assets4, af4=client.get_many_4h(symbols,lookback_hours=24*35)
+    assets4, af4=client.get_many_4h(symbols,lookback_hours=24*60)
     btc1=normalize(hourly.get("PF_XBTUSD",[]),HOUR)
     asset_rows={sym:normalize(assets.get(sym,[]),HOUR) for sym in symbols}
     asset_rows4={sym:normalize(assets4.get(sym,[]),FOUR_HOUR) for sym in symbols}
@@ -68,7 +68,7 @@ def main():
             rows4=asset_rows4.get(sym,[])
             times4=asset_times4.get(sym,[])
             idx4=bisect_right(times4,t+HOUR-FOUR_HOUR)-1
-            if idx4<80: continue
+            if idx4<199: continue
             regime4=_classify_timeframe(rows4[:idx4+1])
             if regime4.get("direction","unknown")!=bdir: continue
             afat=evaluate_hourly_fatigue(hist,bdir)
@@ -149,7 +149,7 @@ def main():
       "fetch_failures":{"btc_1h":hf,"assets_1h":af,"assets_4h":af4},
       "symbols_with_data":sum(bool(v) for v in asset_rows.values()),
       "symbols_with_4h_data":sum(bool(v) for v in asset_rows4.values()),
-      "btc_1h_bars":len(btc1),"evaluation_days":7,
+      "btc_1h_bars":len(btc1),"evaluation_days":7,"asset_4h_lookback_days":60,
       "hourly_market_observations":len(active),"btc_1h_fatigue_gate_observations":len(gated),
       "btc_1h_gate_rate":round(len(gated)/len(active),4) if active else None,
       "median_aligned_coin_fatigue_rate_when_btc_1h_gate_on":med(gated,"aligned_asset_fatigue_rate"),
