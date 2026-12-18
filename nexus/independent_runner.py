@@ -37,6 +37,7 @@ ENGINE2_PATH = "data/engine2_candidates.json"
 ENGINE2_FILTER_REPORT_PATH = "data/engine2_filter_report.json"
 ENGINE3_STATE_PATH = "data/engine3_state.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
+ENGINE3_PENDING_DELIVERY_PATH = "data/engine3_pending_signal_deliveries.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60}
@@ -1656,9 +1657,67 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         return False
     return True
 
+def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
+    """Minimal permanent signal record plus four future price checkpoints."""
+    return {
+        "symbol": str(event.get("symbol") or "").upper(),
+        "direction": str(event.get("direction") or "").lower(),
+        "signal_at": event.get("signal_at"),
+        "signal_price": event.get("live_price"),
+        "price_after_1h": None, "price_after_6h": None,
+        "price_after_12h": None, "price_after_24h": None,
+    }
+
+
+def _update_signal_archive_price_checkpoints(
+    archive_events: list[dict[str, Any]], client: KrakenPublicClient,
+    token: str, repository: str, cleared_at: str | None = None,
+) -> bool:
+    """Capture the first available ticker price at or after +1h/+6h/+12h/+24h."""
+    checkpoints = ((3600, "price_after_1h"), (21600, "price_after_6h"),
+                   (43200, "price_after_12h"), (86400, "price_after_24h"))
+    now = utc_now()
+    cleared_time = parse_time(cleared_at)
+    due_symbols = set()
+    for event in archive_events:
+        stamp = parse_time(event.get("signal_at"))
+        symbol = str(event.get("symbol") or "").upper()
+        if stamp is None or not symbol or (cleared_time and stamp <= cleared_time):
+            continue
+        if any(event.get(field) is None and now.timestamp() >= stamp.timestamp() + seconds
+               for seconds, field in checkpoints):
+            due_symbols.add(symbol)
+    if not due_symbols:
+        return False
+    try:
+        prices = _load_ticker_prices(client, sorted(due_symbols))
+    except Exception as exc:
+        print(f"signal archive price checkpoints unavailable: {type(exc).__name__}: {exc}", flush=True)
+        return False
+    changed = False
+    for event in archive_events:
+        stamp = parse_time(event.get("signal_at"))
+        symbol = str(event.get("symbol") or "").upper()
+        price = prices.get(symbol)
+        if stamp is None or not isinstance(price, (int, float)) or price <= 0:
+            continue
+        if cleared_time and stamp <= cleared_time:
+            continue
+        age = (now - stamp).total_seconds()
+        for seconds, field in checkpoints:
+            if event.get(field) is None and age >= seconds:
+                event[field] = float(price)
+                changed = True
+    if changed:
+        save_json(ENGINE3_ARCHIVE_PATH,
+                  {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
+                   **({"cleared_at": cleared_at} if cleared_at else {})},
+                  token, repository, "Update NEXUS final-signal follow-up prices", compress=True)
+    return changed
+
+
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str,
-    cleared_at: str | None = None,
 ) -> int:
     """Deliver signal text once, then retry its three required chart images independently."""
     delivered_count = 0
@@ -1696,17 +1755,11 @@ def _deliver_pending_signal_events(
                     flush=True,
                 )
     if changed:
-        archive_document = {
-            "schema_version": "nexus.engine3.signals.v1",
-            "events": events,
-            **({"cleared_at": cleared_at} if cleared_at else {}),
-        }
-        # The archive grows with every final signal. Keep it compressed in GitHub
-        # so the durable history remains comfortably below the Contents API limit.
+        events[:] = [event for event in events if event.get("delivery_status") != "delivered"]
         save_json(
-            ENGINE3_ARCHIVE_PATH, archive_document, token, repository,
-            "Mark NEXUS Engine 3 signal text and chart delivery status",
-            compress=True,
+            ENGINE3_PENDING_DELIVERY_PATH,
+            {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
+            token, repository, "Update pending NEXUS signal delivery queue", compress=True,
         )
     return delivered_count
 
@@ -1749,18 +1802,38 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
-    events = list(archive.get("events") or [])
-    # Older snapshots may contain a large uncompressed archive. Migrate it once;
-    # load_json transparently decodes the compressed representation on later cycles.
-    if events and len(json.dumps(archive, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) >= 900_000:
-        save_json(
-            ENGINE3_ARCHIVE_PATH, archive, token, repository,
-            "Compact the permanent NEXUS Engine 3 signal archive",
-            compress=True,
-        )
-    # Delivery retries must run even when Engine 2 currently has no candidates,
-    # its handoff is stale, or the BTC scan gate is closed.
-    _deliver_pending_signal_events(events, token, repository, archive_cleared_at)
+    archive_events = list(archive.get("events") or [])
+    pending_doc, _ = load_json(ENGINE3_PENDING_DELIVERY_PATH, token, repository, default={"events": []})
+    pending_doc = pending_doc if isinstance(pending_doc, dict) else {"events": []}
+    events = list(pending_doc.get("events") or [])
+    pending_ids = {str(item.get("signal_id") or "") for item in events}
+    for legacy_event in archive_events:
+        if legacy_event.get("delivery_status") in ("pending", "charts_pending"):
+            legacy_id = str(legacy_event.get("signal_id") or "")
+            if legacy_id not in pending_ids:
+                events.append(dict(legacy_event))
+                pending_ids.add(legacy_id)
+    cleared_time = parse_time(archive_cleared_at)
+    archive_keys = {(str(x.get("symbol") or "").upper(), str(x.get("direction") or "").lower(),
+                     str(x.get("signal_at") or "")) for x in archive_events}
+    for pending_event in events:
+        stamp = parse_time(pending_event.get("signal_at"))
+        if stamp is None or (cleared_time and stamp <= cleared_time):
+            continue
+        key = (str(pending_event.get("symbol") or "").upper(), str(pending_event.get("direction") or "").lower(),
+               str(pending_event.get("signal_at") or ""))
+        if key not in archive_keys:
+            archive_events.append(_signal_archive_record(pending_event))
+            archive_keys.add(key)
+    if len(archive_events) != len(archive.get("events") or []):
+        save_json(ENGINE3_ARCHIVE_PATH,
+                  {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
+                   **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
+                  token, repository, "Reconcile NEXUS final-signal archive", compress=True)
+    _update_signal_archive_price_checkpoints(
+        archive_events, KrakenPublicClient(), token, repository, archive_cleared_at
+    )
+    _deliver_pending_signal_events(events, token, repository)
     btc_gate = document.get("btc_gate") or {}
     if not engine2_handoff_is_fresh(document):
         paused_status = {
@@ -1800,7 +1873,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # candidate even while BTC is neutral/opposite; only final signal issuance
     # is blocked later by _btc_final_signal_gate().
     handoff_candidate_count = len(candidates)
-    signalled_ids = {str(x.get("candidate_id")) for x in events if x.get("candidate_id")}
+    signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     previous_state_document = json.loads(json.dumps(state))
@@ -1808,6 +1881,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
+    signalled_ids.update(str(cid) for cid, item in resolved.items()
+                         if isinstance(item, dict) and item.get("reason") in ("signal_issued", "signal_already_archived"))
     previous_candidate_windows = dict(state.get("candidate_windows") or {})
     candidate_windows = {}
     now = utc_now()
@@ -2229,28 +2304,28 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate_windows.pop(candidate_id, None)
 
     if new_events:
-        # If the user cleared the archive during this cycle, discard the stale
-        # in-memory history and persist only signals genuinely created afterwards.
+        events.extend(new_events)
+        save_json(ENGINE3_PENDING_DELIVERY_PATH,
+                  {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
+                  token, repository, "Queue new NEXUS final-signal deliveries", compress=True)
         latest_archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
         latest_archive = latest_archive if isinstance(latest_archive, dict) else {"events": []}
-        if latest_archive.get("cleared_at") != archive_cleared_at:
-            archive_cleared_at = latest_archive.get("cleared_at")
-            events = list(new_events)
-        else:
-            events.extend(new_events)
-        archive = {
-            "schema_version": "nexus.engine3.signals.v1",
-            "events": events,
-            **({"cleared_at": archive_cleared_at} if archive_cleared_at else {}),
-        }
-        # Persist the signal before attempting Telegram delivery, then deliver
-        # immediately in this same cycle rather than waiting for the next poll.
-        save_json(
-            ENGINE3_ARCHIVE_PATH, archive, token, repository,
-            "Archive automatic NEXUS Engine 3 final signals",
-            compress=True,
-        )
-        _deliver_pending_signal_events(events, token, repository, archive_cleared_at)
+        latest_events = list(latest_archive.get("events") or [])
+        archive_cleared_at = latest_archive.get("cleared_at")
+        existing_keys = {(str(x.get("symbol") or "").upper(), str(x.get("direction") or "").lower(),
+                          str(x.get("signal_at") or "")) for x in latest_events}
+        for event in new_events:
+            key = (str(event.get("symbol") or "").upper(), str(event.get("direction") or "").lower(),
+                   str(event.get("signal_at") or ""))
+            if key not in existing_keys:
+                latest_events.append(_signal_archive_record(event))
+                existing_keys.add(key)
+        save_json(ENGINE3_ARCHIVE_PATH,
+                  {"schema_version": "nexus.engine3.signals.v2", "events": latest_events,
+                   **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
+                  token, repository, "Archive compact NEXUS final signals", compress=True)
+        archive_events = latest_events
+        _deliver_pending_signal_events(events, token, repository)
 
     # Resolve any candidate whose signal was already archived before this cycle.
     for candidate in candidates:
