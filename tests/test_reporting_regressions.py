@@ -54,7 +54,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("مرحله: میانه روند سالم", btc_line)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", btc_line)
         self.assertNotIn("5m=صعودی", btc_line)
-        self.assertIn("روند یک‌ساعته: صعودی | مرحله: میانهٔ روند", btc_line)
+        self.assertIn("روند یک‌ساعته: صعودی | مرحله: میانه روند سالم", btc_line)
         header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
         joined = "\n".join(header)
         self.assertIn("🟢 PF_XBTUSD", joined)
