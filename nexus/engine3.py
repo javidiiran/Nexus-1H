@@ -133,13 +133,15 @@ def _macd_histogram_series(candles: list[dict]) -> list[float]:
 
 
 def _macd_color_transition_filter(
-    candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5
+    candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5,
+    require_latest_dark: bool = False,
 ) -> dict[str, Any]:
-    """Require the exact zero-line and histogram-color transition requested for this timeframe.
+    """Detect the ordered MACD histogram color transition on closed candles.
 
-    Bullish: histogram remains below zero and changes light-red -> dark-red.
-    Bearish: histogram remains above zero and changes light-green -> dark-green.
-    The transition must occur within the most recent five CLOSED candles.
+    When require_latest_dark is enabled (15M only), the light -> dark pair may
+    occur anywhere in the lookback window, but the newest closed bar must also
+    remain dark and on the correct side of zero. Other timeframes retain the
+    original adjacent latest-transition behavior.
     """
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
     empty = {
@@ -154,6 +156,62 @@ def _macd_color_transition_filter(
     if len(histogram) < 3:
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
     offset = len(candles) - len(histogram)
+    if require_latest_dark:
+        window_start = max(1, len(histogram) - max(1, int(lookback_bars)))
+        latest_previous, latest = float(histogram[-2]), float(histogram[-1])
+        latest_is_dark = (
+            latest < 0 and latest < latest_previous
+            if side == "long" else latest > 0 and latest > latest_previous
+        )
+        if latest_is_dark:
+            for index in range(len(histogram) - 1, window_start - 1, -1):
+                previous, current = float(histogram[index - 1]), float(histogram[index])
+                light = (
+                    previous < 0 and (index < 2 or previous > float(histogram[index - 2]))
+                    if side == "long" else
+                    previous > 0 and (index < 2 or previous < float(histogram[index - 2]))
+                )
+                dark = (
+                    current < 0 and current < previous
+                    if side == "long" else current > 0 and current > previous
+                )
+                if light and dark:
+                    candle_index = offset + index
+                    raw_time = candles[candle_index].get("time")
+                    try:
+                        stamp = int(float(raw_time))
+                        if stamp < 10_000_000_000:
+                            stamp *= 1000
+                    except (TypeError, ValueError, OverflowError):
+                        stamp = None
+                    return {
+                        "confirmed": True, "timeframe": timeframe, "direction": direction,
+                        "lookback_closed_candles": lookback_bars,
+                        "color_transition": transition,
+                        "zero_line_side": "below_zero" if side == "long" else "above_zero",
+                        "trigger_candle_time_ms": stamp,
+                        "trigger_candle_close_time_ms": (
+                            stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+                            if stamp is not None else None
+                        ),
+                        "histogram_previous": previous, "histogram": current, "score": 1,
+                        "checks": {
+                            "ordered_light_to_dark_pair_in_lookback": True,
+                            "latest_closed_bar_is_dark": True,
+                            "latest_closed_bar_correct_zero_line_side": True,
+                        },
+                        "reason": "lookback_color_transition_with_latest_dark_bar_confirmed",
+                    }
+        return {
+            **empty,
+            "histogram_previous": latest_previous, "histogram": latest,
+            "checks": {
+                "ordered_light_to_dark_pair_in_lookback": False,
+                "latest_closed_bar_is_dark": bool(latest_is_dark),
+            },
+            "reason": "required_color_transition_or_latest_dark_bar_not_found_in_last_five_closed_candles",
+        }
+
     first_current = max(2, len(histogram) - max(1, int(lookback_bars)))
     for index in range(len(histogram) - 1, first_current - 1, -1):
         older, previous, current = (
@@ -844,7 +902,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     # Fresh Engine 3 entry chain: strict MACD histogram color transition on
     # closed candles only. Sequence latching and the 90-minute deadline are
     # enforced by the runner; these functions only detect each timeframe event.
-    trigger15 = _macd_color_transition_filter(m15, direction, "15m", lookback_bars=5)
+    trigger15 = _macd_color_transition_filter(
+        m15, direction, "15m", lookback_bars=5, require_latest_dark=True
+    )
     align5 = _macd_color_transition_filter(m5, direction, "5m", lookback_bars=5)
     macd1 = _macd_color_transition_filter(m1, direction, "1m", lookback_bars=5)
     result.update({
