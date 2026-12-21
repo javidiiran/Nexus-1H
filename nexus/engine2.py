@@ -878,9 +878,9 @@ class TrendIntelligenceEngine:
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["BTC_1H_direction", "asset_1H_and_4H_direction_alignment",
-                                     "near_1h_level_or_early_directional_departure_with_extension_cap",
-                                     "directional_fatigue_guard", "aligned_24h_return",
+                "ranking_priority": ["permitted_direction_daily_top_20_shortlist",
+                                     "complete_directional_score_per_shortlisted_asset",
+                                     "remaining_1H_level_and_trend_eligibility",
                                      "daily_6h_1h_ADX_ER_smoothness", "closed_1h_turn_confirmation",
                                      "zone_quality", "liquidity"],
                 "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
