@@ -849,7 +849,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. New candidates require the asset's own 1H and 4H directions to match BTC 1H, a live price in/near its 1H support/resistance level or in an early aligned departure no farther than 0.75 ATR, and a convergent directional fatigue guard with complete closed-1H history. Unknown fatigue data fails closed. A closed 1H turn (price action, RSI, MACD histogram, CMF) contributes to ranking rather than acting as an extra hard gate. Fatigue blocks only at score >=60 with at least two independent evidence groups; reversal votes are diagnostic and cannot independently block. EMA extension alone is diagnostic. Engine 3 revalidates fatigue before entry. Daily/1H ADX-ER, aligned 24h change, 1H turn, zone quality and liquidity rank eligible candidates.",
+                "policy": "BTC 1H direction is the sole permitted direction. A candidate is eligible only when its current price is strictly inside a valid 1H support box for BUY or resistance box for SELL; being a top daily mover never overrides this hard location gate. The asset's own 1H and 4H directions must also match BTC 1H, and the directional fatigue/data gates must pass. Unknown fatigue data fails closed. A closed 1H turn (price action, RSI, MACD histogram, CMF) contributes to the overall score, not admission. Engine 3 revalidates fatigue before entry. After all hard gates, ranking uses aligned 24h return first and overall score second.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
@@ -861,7 +861,7 @@ class TrendIntelligenceEngine:
                                   "hourly_adx_er": 12, "zone_quality": 25,
                                   "turn_confirmation": 20, "4h_confluence": 8,
                                   "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Admission requires the current price to be inside the valid 1H support box for BUY or resistance box for SELL, plus matching asset 1H/4H directions and the existing fatigue/data gates. Only admitted candidates are ranked by aligned 24h return, then overall score. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
+                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Current price must be strictly inside the valid 1H support box for BUY or resistance box for SELL; no daily-mover rank can bypass this condition. Matching asset 1H/4H directions and existing fatigue/data gates are also mandatory. Only candidates passing every hard gate are ranked by aligned 24h return, then overall score. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
             },
             "universe_count": len(assets), "scored_count": len(scoring_assets),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -873,7 +873,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "daily_leader_review": {
-                "policy": "First restrict to the 10 strongest same-direction 24h movers; calculate the complete score only for those 10, then apply remaining technical eligibility and rank by total score. Daily mover rank contributes to the complete directional score; daily ADX/ER top-10 remains a bonus.",
+                "policy": "Diagnostic only: show the strongest same-direction daily movers for review. This list does not prefilter candidates, change eligibility, add ranking bonuses, or override the mandatory support/resistance zone gate.",
                 "gainers": [{"symbol": k, "return_24h_pct": v} for k, v in sorted(
                     [(k,v) for k,v in movers if v is not None and v>0], key=lambda x:x[1], reverse=True)[:20]],
                 "losers": [{"symbol": k, "return_24h_pct": v} for k,v in sorted(
@@ -881,7 +881,7 @@ class TrendIntelligenceEngine:
                 "wave2_watchlist": [],
             },
             "handoff_to_engine3": {
-                "instruction": "Engine 2 hands off BTC-1H-direction candidates near a valid 1H price-interaction area or at the start of an aligned departure; overextended and counter-correcting prices are rejected. Engine 3 confirms pivots, reversal, entry timing and final signal.",
+                "instruction": "Engine 2 hands off only BTC-1H-direction candidates whose current price is strictly inside a valid 1H support/resistance box and which pass all other hard eligibility gates. Engine 3 confirms pivots, reversal, entry timing and final signal.",
                 "candidate_symbols": [x["symbol"] for x in selected],
                 "wave2_review_symbols": [],
             },
