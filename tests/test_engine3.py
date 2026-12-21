@@ -483,7 +483,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, [], [], self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_trigger")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_color_transition")
         self.assertGreater(result["planned_entry"], 0)
         self.assertIsNotNone(result["stop_loss"])
         self.assertIn("tp1", result["targets"])
@@ -673,7 +673,7 @@ class EngineThreeTests(unittest.TestCase):
         candles = [candle(self.now - (40-i)*60000, 100.0) for i in range(40)]
         with patch("nexus.engine3._macd_histogram_series", return_value=[3.0] * 40):
             self.assertFalse(_macd_color_transition_filter(candles, "bullish", "1m", 5)["confirmed"])
-        reverse_color = [-3.0] * 37 + [-2.0, -2.5, -2.7]
+        reverse_color = [-3.0] * 37 + [-2.0, -1.5, -1.2]
         with patch("nexus.engine3._macd_histogram_series", return_value=reverse_color):
             self.assertFalse(_macd_color_transition_filter(candles, "bullish", "1m", 5)["confirmed"])
 
