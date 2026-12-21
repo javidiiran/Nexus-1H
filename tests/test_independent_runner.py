@@ -19,6 +19,7 @@ from nexus.independent_runner import (
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
+    _btc_direction_window_status,
     _btc_three_state,
     _btc_regime_transition_changed,
     run_engine1_cycle,
@@ -38,6 +39,31 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_btc_direction_window_opens_only_for_three_hours_after_report(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        state = {"btc_direction_signal_window": {
+            "direction": "bullish",
+            "started_at": "2026-12-21T11:00:00+00:00",
+            "expires_at": "2026-12-21T14:00:00+00:00",
+        }}
+        active = _btc_direction_window_status(state, now)
+        self.assertTrue(active["active"])
+        self.assertEqual(active["direction"], "bullish")
+        self.assertEqual(active["remaining_seconds"], 7200)
+        expired = _btc_direction_window_status(
+            state, datetime(2026, 12, 21, 14, 0, tzinfo=timezone.utc)
+        )
+        self.assertFalse(expired["active"])
+        self.assertEqual(expired["reason"], "three_hour_direction_window_expired")
+
+    def test_btc_direction_window_is_closed_without_a_reported_direction_flip(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        self.assertFalse(_btc_direction_window_status({}, now)["active"])
+        neutral = {"btc_direction_signal_window": {
+            "direction": "neutral", "started_at": None, "expires_at": None,
+        }}
+        self.assertFalse(_btc_direction_window_status(neutral, now)["active"])
+
     def test_engine3_status_writer_skips_clock_and_price_only_changes(self):
         old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
         old_published_at = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
