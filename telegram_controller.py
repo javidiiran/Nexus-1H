@@ -843,7 +843,7 @@ def activate_closed_signal_window() -> dict[str, Any]:
     """Persist a two-hour manual bypass of the five-hour lifecycle window."""
     if not GITHUB_TOKEN:
         raise RuntimeError("توکن GitHub برای ثبت موقت پنجره سیگنال در دسترس نیست.")
-    path = "data/engine3_signal_window_override.json"
+    path = "data/engine3_state.json"
     url = f"{GITHUB_API}/repos/{REPO}/contents/{path}"
     headers = {
         "Authorization": f"Bearer {GITHUB_TOKEN}",
@@ -861,21 +861,29 @@ def activate_closed_signal_window() -> dict[str, Any]:
     }
     for attempt in range(6):
         current = requests.get(url, headers=headers, params={"ref": "main"}, timeout=TIMEOUT)
-        sha = None
-        if current.status_code == 404:
-            pass
-        else:
-            current.raise_for_status()
-            sha = current.json().get("sha")
+        current.raise_for_status()
+        payload = current.json()
+        sha = payload.get("sha")
+        encoded = "".join(str(payload.get("content") or "").split())
+        if not encoded and sha:
+            blob = github_get(f"/repos/{REPO}/git/blobs/{sha}")
+            encoded = "".join(str(blob.get("content") or "").split())
+        state = json.loads(base64.b64decode(encoded).decode("utf-8")) if encoded else {}
+        if isinstance(state, dict) and state.get("_nexus_storage_encoding") == "gzip+base64":
+            state = json.loads(gzip.decompress(
+                base64.b64decode(state.get("data") or "", validate=True)
+            ).decode("utf-8"))
+        if not isinstance(state, dict):
+            state = {}
+        state["signal_window_override"] = document
         body = {
             "message": "Activate two-hour NEXUS Engine 3 closed-window signal search",
             "content": base64.b64encode(
-                json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             ).decode("ascii"),
             "branch": "main",
+            "sha": sha,
         }
-        if sha:
-            body["sha"] = sha
         saved = requests.put(url, headers=headers, json=body, timeout=TIMEOUT)
         if saved.status_code in (409, 422) and attempt < 5:
             time.sleep(0.5 * (attempt + 1))
