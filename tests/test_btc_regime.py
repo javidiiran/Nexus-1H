@@ -29,18 +29,22 @@ class BTCRegimeTests(unittest.TestCase):
         result = analyze_btc_market_regime(candles(1), candles(1))
         self.assertEqual(result["mode"], "directional_scan_gate")
         self.assertEqual(result["timeframes"]["1h"]["direction"], "bullish")
+        self.assertIn(result["timeframes"]["1h"]["stage"], ("early", "middle", "late", "range"))
         self.assertEqual(result["timeframes"]["4h"]["direction"], "bullish")
         self.assertGreaterEqual(result["timeframes"]["1h"]["confidence"], 50)
 
     def test_strong_falling_market_is_classified_bearish(self):
         result = analyze_btc_market_regime(candles(-1), candles(-1))
         self.assertEqual(result["timeframes"]["1h"]["direction"], "bearish")
+        self.assertIn(result["timeframes"]["1h"]["stage"], ("early", "middle", "late", "range"))
         self.assertEqual(result["timeframes"]["4h"]["direction"], "bearish")
 
     def test_insufficient_history_never_claims_a_direction(self):
         short = analyze_btc_market_regime(candles(1, count=40), candles(1, count=40))
         self.assertNotEqual(short["timeframes"]["1h"]["status"], "ok")
-        self.assertEqual(short["timeframes"]["1h"]["direction"], "unknown")
+        self.assertEqual(short["timeframes"]["1h"]["direction"], "neutral")
+        self.assertEqual(short["timeframes"]["1h"]["stage"], "range")
+        self.assertEqual(short["timeframes"]["1h"]["stage_fa"], "رنج")
 
     def test_directional_gate_mode_is_explicit(self):
         result = analyze_btc_market_regime(candles(1), candles(1))
