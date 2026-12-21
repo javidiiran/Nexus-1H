@@ -58,7 +58,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self._window_patch.start()
         self.addCleanup(self._window_patch.stop)
 
-    def test_same_direction_late_to_early_transition_opens_new_three_hour_window(self):
+    def test_same_direction_late_to_early_transition_opens_new_five_hour_window(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         state = {"btc_lifecycle_1h_direction": "bullish",
                  "btc_lifecycle_1h_stage_key": "bullish:late"}
@@ -72,8 +72,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(window["direction"], "bullish")
         self.assertEqual(window["trigger"], "reported_btc_1h_new_trend_start")
         self.assertEqual(window["started_at"], now.isoformat())
-        self.assertEqual(window["expires_at"], (now + timedelta(hours=3)).isoformat())
-        self.assertIn("فقط سه ساعت", send.call_args.args[0])
+        self.assertEqual(window["expires_at"], (now + timedelta(hours=5)).isoformat())
+        self.assertIn("فقط پنج ساعت", send.call_args.args[0])
 
     def test_direction_flip_opens_window_even_if_new_stage_is_middle(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
