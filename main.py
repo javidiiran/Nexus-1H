@@ -392,6 +392,29 @@ def build_entry_report(
         "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
     ]
+    final_signal_plan = next(
+        (item for item in plans if item.get("status") == "signal_issued"
+         or item.get("signal_gate_status") == "signal_issued"),
+        None,
+    )
+    if final_signal_plan:
+        previous_btc_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
+            final_signal_plan.get("btc_direction_previous"), "نامشخص"
+        )
+        current_btc_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
+            final_signal_plan.get("btc_direction_current")
+            or (final_signal_plan.get("btc_gate") or {}).get("direction"), hourly_direction
+        )
+        elapsed_seconds = final_signal_plan.get("btc_signal_window_elapsed_seconds")
+        if isinstance(elapsed_seconds, (int, float)):
+            elapsed_minutes = int(elapsed_seconds) // 60
+            elapsed_text = f"{elapsed_minutes // 60} ساعت و {elapsed_minutes % 60} دقیقه"
+        else:
+            elapsed_text = "نامشخص"
+        lines.append(
+            f"⏱ زمان سپری‌شده از شروع پنجره مجاز سیگنال: {elapsed_text} | "
+            f"جهت قبلی BTC: {previous_btc_direction} ← جهت فعلی BTC: {current_btc_direction}"
+        )
     if not plans:
         lines.append("در آخرین snapshot موتور سوم برنامه‌ای برای نمایش وجود ندارد؛ وضعیت مجوز BTC و تازگی handoff موتور دوم را بررسی کنید.")
         return "\n".join(lines)
@@ -442,23 +465,6 @@ def build_entry_report(
             f"جهت سیگنال: {signal_direction} ({side}) | "
             f"جهت مجاز BTC: {hourly_direction} | مرحله روند BTC: {_btc_report_stage(btc_hourly)}"
         )
-        if status == "signal_issued" or plan.get("signal_gate_status") == "signal_issued":
-            previous_btc_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
-                plan.get("btc_direction_previous"), "نامشخص"
-            )
-            current_btc_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
-                plan.get("btc_direction_current") or (plan.get("btc_gate") or {}).get("direction"), hourly_direction
-            )
-            elapsed_seconds = plan.get("btc_signal_window_elapsed_seconds")
-            if isinstance(elapsed_seconds, (int, float)):
-                elapsed_minutes = int(elapsed_seconds) // 60
-                elapsed_text = f"{elapsed_minutes // 60} ساعت و {elapsed_minutes % 60} دقیقه"
-            else:
-                elapsed_text = "نامشخص"
-            lines.append(
-                f"⏱ زمان سپری‌شده از شروع پنجره مجاز سیگنال: {elapsed_text} | "
-                f"جهت قبلی BTC: {previous_btc_direction} ← جهت فعلی BTC: {current_btc_direction}"
-            )
         lines.append(f"وضعیت: {status_labels.get(status, 'در حال پایش')}")
         planned_entry = plan.get("planned_entry", plan.get("entry"))
         zone = plan.get("planned_entry_zone") or plan.get("entry_zone") or {}
