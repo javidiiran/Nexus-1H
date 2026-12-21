@@ -13,7 +13,7 @@ from .technical_ratings import TV_INTERVAL_COLUMNS
 from .fatigue_guard import evaluate_hourly_fatigue
 
 SCHEMA_VERSION = "nexus.engine2.soft-zone-discovery.v3"
-MAX_CANDIDATES = 20
+MAX_CANDIDATES = 10
 ONE_HOUR_MS = 3_600_000
 
 
@@ -795,7 +795,7 @@ class TrendIntelligenceEngine:
         daily_leaders = {key for key, _ in daily_shortlist}
         daily_rank = {key: index for index, (key, _) in enumerate(daily_shortlist, 1)}
         daily_top10_keys = {key for key, _ in daily_shortlist[:10]}
-        # Strict order: first form the same-direction daily top-20 universe;
+        # Strict order: first form the same-direction daily top-10 universe;
         # only then calculate each shortlisted asset's technical/overall score.
         scoring_assets = {key: available_assets[key] for key in daily_leaders}
         volumes = [_number((value.get("derivatives") or {}).get("quote_volume_24h"))
@@ -808,18 +808,17 @@ class TrendIntelligenceEngine:
             item["source_key"] = str(key)
             item["btc_direction"] = direction
             item["daily_mover_rank"] = daily_rank.get(key)
-            item["daily_mover_top20_aligned"] = True
             item["daily_mover_top10_aligned"] = key in daily_top10_keys
             evaluations.append(item)
         for key, asset in assets.items():
             if key not in scoring_assets:
                 valid_data = key in available_assets
-                skip_reasons = (["outside_directional_daily_top20"] if valid_data else
+                skip_reasons = (["outside_directional_daily_top10"] if valid_data else
                                 list(btc_gate.get("rejection_reasons") or ["asset_data_unavailable"]))
                 evaluations.append({
                     "symbol": str((asset or {}).get("symbol") or key).upper(),
                     "source_key": str(key), "direction": direction or "unknown",
-                    "phase": "outside_daily_top20" if valid_data else "skipped_by_btc_1h_gate",
+                    "phase": "outside_daily_top10" if valid_data else "skipped_by_btc_1h_gate",
                     "score": None, "eligible": False, "evaluation_status": "not_scored",
                     "rejection_reasons": skip_reasons,
                     "evidence": [], "daily": {}, "hourly": {}, "quote_volume_24h": None,
@@ -828,14 +827,13 @@ class TrendIntelligenceEngine:
         daily_top = set(id(x) for x in sorted(
             eligible, key=lambda x: float((x.get("components") or {}).get("daily_adx_er", 0.0)), reverse=True)[:10])
         for item in eligible:
-            item["daily_mover_top20_aligned"] = True
             item["daily_mover_top10_aligned"] = bool(item.get("daily_mover_top10_aligned"))
             item["daily_adx_er_top10"] = id(item) in daily_top
             item["priority_bonus"] = (5.0 if item["daily_mover_top10_aligned"] else 0.0) + (
                 3.0 if item["daily_adx_er_top10"] else 0.0)
             item["score_before_priority_bonus"] = item["score"]
             item["score"] = round(min(100.0, item["score"]+item["priority_bonus"]), 2)
-        # Once the daily top-20 universe is fixed, rank candidates by their
+        # Once the daily top-10 universe is fixed, rank candidates by their
         # complete directional score; daily rank is only a final tie-breaker.
         eligible.sort(key=lambda x: (
             x.get("score", 0.0),
@@ -878,7 +876,7 @@ class TrendIntelligenceEngine:
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["permitted_direction_daily_top_20_shortlist",
+                "ranking_priority": ["permitted_direction_daily_top_10_shortlist",
                                      "complete_directional_score_per_shortlisted_asset",
                                      "remaining_1H_level_and_trend_eligibility",
                                      "daily_6h_1h_ADX_ER_smoothness", "closed_1h_turn_confirmation",
@@ -895,11 +893,11 @@ class TrendIntelligenceEngine:
                 "scored_count": len(scoring_assets), "eligible_count": len(eligible),
                 "rejection_counts": rejection_counts, "zone_rejection_counts": zone_rejections,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "The universe is first restricted to the top 20 daily movers in the permitted direction; candidates failing technical eligibility are removed and the list may contain fewer than 20.",
+                "selection_note": "The universe is first restricted to the top 10 daily movers in the permitted direction; candidates failing technical eligibility are removed and the list may contain fewer than 10.",
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "daily_leader_review": {
-                "policy": "First restrict to the 20 strongest same-direction 24h movers; calculate the complete score only for those 20, then apply remaining technical eligibility and rank by total score. Top 10 mover and top 10 daily ADX/ER markers remain bonuses.",
+                "policy": "First restrict to the 10 strongest same-direction 24h movers; calculate the complete score only for those 10, then apply remaining technical eligibility and rank by total score. Daily mover rank contributes to the complete directional score; daily ADX/ER top-10 remains a bonus.",
                 "gainers": [{"symbol": k, "return_24h_pct": v} for k, v in sorted(
                     [(k,v) for k,v in movers if v is not None and v>0], key=lambda x:x[1], reverse=True)[:20]],
                 "losers": [{"symbol": k, "return_24h_pct": v} for k,v in sorted(
