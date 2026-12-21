@@ -587,13 +587,16 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
             and stage_raw in early_stages
             and previous_stage not in early_stages
         )
-        open_signal_window = (
-            direction_changed and direction in ("bullish", "bearish")
-        ) or entered_early_stage
+        direction_flip = (
+            direction_changed
+            and previous_direction in ("bullish", "bearish")
+            and direction in ("bullish", "bearish")
+        )
+        open_signal_window = direction_flip or entered_early_stage
         if open_signal_window:
             window_start = utc_now()
             window_end = window_start + timedelta(seconds=BTC_DIRECTION_WINDOW_SECONDS)
-            trigger = "reported_btc_1h_direction_flip" if direction_changed else "reported_btc_1h_new_trend_start"
+            trigger = "reported_btc_1h_direction_flip" if direction_flip else "reported_btc_1h_new_trend_start"
             state["btc_direction_signal_window"] = {
                 "direction": direction, "stage": stage_raw,
                 "started_at": window_start.isoformat(),
