@@ -157,6 +157,34 @@ def _macd_color_transition_filter(
     offset = len(candles) - len(histogram)
     transition = "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green"
     if require_latest_dark:
+        # First find the light -> dark pair within the last N closed candles.
+        # The preceding candle is used only to classify the light bar.
+        first_pair_current = max(1, len(histogram) - max(1, int(lookback_bars)) + 1)
+        pair_found = False
+        for index in range(len(histogram) - 1, first_pair_current - 1, -1):
+            older, previous, current = (
+                float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
+            )
+            if side == "long":
+                pair_found = previous < 0 and previous > older and current < 0 and current < previous
+            else:
+                pair_found = previous > 0 and previous < older and current > 0 and current > previous
+            if pair_found:
+                break
+        if not pair_found:
+            return {
+                **empty,
+                "histogram_previous": float(histogram[-2]),
+                "histogram": float(histogram[-1]),
+                "checks": {
+                    "five_closed_candles_checked": True,
+                    "ordered_light_to_dark_pair_found": False,
+                    "latest_closed_bar_checked": False,
+                },
+                "reason": "required_light_to_dark_pair_not_found_in_last_five_closed_candles",
+            }
+
+        # Only after the pair is found, independently validate the newest closed bar.
         latest_previous, latest = float(histogram[-2]), float(histogram[-1])
         latest_is_dark = (
             latest < 0 and latest < latest_previous
@@ -167,6 +195,8 @@ def _macd_color_transition_filter(
                 **empty,
                 "histogram_previous": latest_previous, "histogram": latest,
                 "checks": {
+                    "five_closed_candles_checked": True,
+                    "ordered_light_to_dark_pair_found": True,
                     "latest_closed_bar_is_dark": False,
                     "latest_closed_bar_correct_zero_line_side": bool(
                         latest < 0 if side == "long" else latest > 0
@@ -186,7 +216,7 @@ def _macd_color_transition_filter(
         return {
             "confirmed": True, "timeframe": timeframe, "direction": direction,
             "lookback_closed_candles": lookback_bars,
-            "color_transition": "latest_dark_red_bar" if side == "long" else "latest_dark_green_bar",
+            "color_transition": transition,
             "zero_line_side": "below_zero" if side == "long" else "above_zero",
             "trigger_candle_time_ms": stamp,
             "trigger_candle_close_time_ms": (
@@ -195,11 +225,12 @@ def _macd_color_transition_filter(
             ),
             "histogram_previous": latest_previous, "histogram": latest, "score": 1,
             "checks": {
+                "five_closed_candles_checked": True,
+                "ordered_light_to_dark_pair_found": True,
                 "latest_closed_bar_is_dark": True,
                 "latest_closed_bar_correct_zero_line_side": True,
-                "ordered_light_to_dark_pair_required": False,
             },
-            "reason": "latest_closed_dark_bar_confirmed_independently",
+            "reason": "five_bar_transition_and_latest_closed_dark_bar_confirmed",
         }
 
     first_current = max(2, len(histogram) - max(1, int(lookback_bars)))
