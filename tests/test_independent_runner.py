@@ -367,7 +367,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_preserves_aligned_incumbent_when_btc_stage_is_report_only(
+    def test_engine2_drops_incumbent_outside_daily_top_ten(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
@@ -417,9 +417,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
-        self.assertEqual(documents[-1]["selected_count"], 1)
-        self.assertEqual(documents[-1]["selected_top_20"][0]["candidate_id"], "incumbent-1")
-        self.assertTrue(documents[-1]["selected_top_20"][0]["retained"])
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(documents[-1]["selected_top_20"], [])
         self.assertEqual(documents[-1]["btc_hourly_direction"], "bullish")
         send.assert_not_called()
 
