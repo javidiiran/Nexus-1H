@@ -785,7 +785,7 @@ class TrendIntelligenceEngine:
             key: value for key, value in assets.items()
             if isinstance(value, dict) and value.get("data_status") == "ok"
         } if gate_active else {}
-        movers = [(key, _number(((value.get("daily_trend") or {}).get("return_24h_pct")))
+        movers = [(key, _number((value.get("daily_trend") or {}).get("return_24h_pct")))
                   for key, value in available_assets.items()]
         aligned = [(key, value) for key, value in movers if value is not None and
                    ((direction == "bullish" and value > 0) or
@@ -901,9 +901,9 @@ class TrendIntelligenceEngine:
             "daily_leader_review": {
                 "policy": "First restrict to the 20 strongest same-direction 24h movers; calculate the complete score only for those 20, then apply remaining technical eligibility and rank by total score. Top 10 mover and top 10 daily ADX/ER markers remain bonuses.",
                 "gainers": [{"symbol": k, "return_24h_pct": v} for k, v in sorted(
-                    [(k,v) for k,v in movers if v is not None and v>0], key=lambda x:x[1], reverse=True)[:10]],
+                    [(k,v) for k,v in movers if v is not None and v>0], key=lambda x:x[1], reverse=True)[:20]],
                 "losers": [{"symbol": k, "return_24h_pct": v} for k,v in sorted(
-                    [(k,v) for k,v in movers if v is not None and v<0], key=lambda x:x[1])[:10]],
+                    [(k,v) for k,v in movers if v is not None and v<0], key=lambda x:x[1])[:20]],
                 "wave2_watchlist": [],
             },
             "handoff_to_engine3": {
