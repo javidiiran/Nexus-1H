@@ -156,6 +156,7 @@ def _macd_color_transition_filter(
     if len(histogram) < 3:
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
     offset = len(candles) - len(histogram)
+    transition = "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green"
     if require_latest_dark:
         window_start = max(1, len(histogram) - max(1, int(lookback_bars)))
         latest_previous, latest = float(histogram[-2]), float(histogram[-1])
