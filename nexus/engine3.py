@@ -165,7 +165,7 @@ def _macd_color_transition_filter(
             if side == "long" else latest > 0 and latest > latest_previous
         )
         if latest_is_dark:
-            for index in range(len(histogram) - 1, window_start - 1, -1):
+            for index in range(len(histogram) - 1, window_start, -1):
                 previous, current = float(histogram[index - 1]), float(histogram[index])
                 light = (
                     previous < 0 and (index < 2 or previous > float(histogram[index - 2]))
