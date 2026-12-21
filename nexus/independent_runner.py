@@ -217,7 +217,6 @@ def _btc_signal_window_gate(
     if window_changed or direction_reversed:
         return {
             **window,
-            "active": False,
             "manual_override_cancelled": True,
             "cancel_reason": (
                 "new_five_hour_window_started" if window_changed
