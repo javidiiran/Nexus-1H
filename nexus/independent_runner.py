@@ -2451,24 +2451,21 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
             )
             continue
+        # Entry geometry is diagnostic only: a formed setup with all technical
+        # confirmations and the BTC window/gate passed must issue a signal even
+        # when a protective stop or structural target cannot be calculated.
         geometry = _final_signal_geometry(plan, live_price, direction)
-        if not geometry.get("valid"):
-            plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "waiting_for_valid_live_risk_geometry"
-            plan["signal_gate_reason"] = geometry.get("reason")
-            plan["reason"] = (
-                "تأییدهای تکنیکال کامل‌اند، اما قیمت زنده با حد ضرر/اهداف یا حداقل نسبت سود به ریسک سازگار نیست؛ "
-                + str(geometry.get("reason") or "هندسه ورود نامعتبر است")
-            )
-            plan["live_entry_geometry"] = geometry
-            continue
+        plan["live_entry_geometry"] = geometry
         plan.update({
-            "live_entry_risk_reward": geometry["risk_reward"],
-            "nearest_target_reward_risk": geometry["nearest_target_reward_risk"],
-            "risk_pct_price": geometry["risk_pct_price"],
-            "margin_loss_pct_at_recommended_leverage": geometry["margin_loss_pct_at_recommended_leverage"],
-            "targets": geometry["targets"],
+            "live_entry_risk_reward": geometry.get("risk_reward") or {},
+            "nearest_target_reward_risk": geometry.get("nearest_target_reward_risk"),
+            "risk_pct_price": geometry.get("risk_pct_price"),
+            "margin_loss_pct_at_recommended_leverage": geometry.get("margin_loss_pct_at_recommended_leverage"),
         })
+        if geometry.get("valid"):
+            plan["targets"] = geometry.get("targets") or plan.get("targets") or {}
+        else:
+            plan["entry_geometry_note"] = geometry.get("reason") or "هندسه ورود صرفاً جهت اطلاع محاسبه نشد."
         plan["status"] = "setup_ready"
         plan["signal_gate_status"] = "three_technical_confirmations_and_btc_1h_alignment"
         plan["plan_status"] = "three_technical_confirmations_and_btc_1h_alignment"
@@ -2507,7 +2504,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "btc_signal_window_elapsed_seconds": signal_window_elapsed_seconds,
             "btc_signal_window_started_at": signal_window.get("started_at"),
             "live_price": live_price,
-            "entry_price": geometry["entry_price"],
+            "entry_price": geometry.get("entry_price") or live_price,
             "entry_zone": plan.get("entry_zone"),
             "planned_entry": plan.get("planned_entry"),
             "planned_entry_zone": plan.get("planned_entry_zone"),
@@ -2528,14 +2525,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "swing_reference_type": plan.get("swing_reference_type"),
             "current_reference_price": plan.get("current_reference_price"),
             "distance_to_entry_pct": plan.get("distance_to_entry_pct"),
-            "stop_loss": geometry["stop_loss"],
-            "targets": geometry["targets"],
-            "risk_distance": geometry["risk_distance"],
-            "risk_pct_price": geometry["risk_pct_price"],
-            "risk_reward": geometry["risk_reward"],
-            "nearest_target_reward_risk": geometry["nearest_target_reward_risk"],
-            "recommended_leverage": geometry["recommended_leverage"],
-            "margin_loss_pct_at_recommended_leverage": geometry["margin_loss_pct_at_recommended_leverage"],
+            "stop_loss": geometry.get("stop_loss") or plan.get("stop_loss"),
+            "targets": geometry.get("targets") or plan.get("targets") or {},
+            "risk_distance": geometry.get("risk_distance"),
+            "risk_pct_price": geometry.get("risk_pct_price"),
+            "risk_reward": geometry.get("risk_reward") or {},
+            "nearest_target_reward_risk": geometry.get("nearest_target_reward_risk"),
+            "recommended_leverage": geometry.get("recommended_leverage", plan.get("recommended_leverage", 10.0)),
+            "margin_loss_pct_at_recommended_leverage": geometry.get("margin_loss_pct_at_recommended_leverage"),
             "trigger": plan.get("trigger"),
             "15m_trigger": plan.get("15m_trigger"),
             "5m_alignment": plan.get("5m_alignment"),
