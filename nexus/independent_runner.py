@@ -2100,6 +2100,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan.update({"status": "invalidated", "signal_gate_status": "macd_sequence_expired",
                              "plan_status": "macd_sequence_expired", "entry_setup_confirmed": False,
                              "reason": "مهلت ۹۰ دقیقه‌ای از عبور فیلتر ۱۵ دقیقه گذشت و زنجیره MACD تا فیلتر یک‌دقیقه کامل نشد؛ نامزد و سیگنال باطل شد."})
+                candidate_windows.pop(cid, None)
+                resolved[cid] = {
+                    "symbol": str(candidate.get("symbol") or ""),
+                    "direction": str(candidate.get("direction") or ""),
+                    "reason": "macd_sequence_expired",
+                    "resolved_at": now.isoformat(),
+                    "macd_sequence": dict(sequence),
+                }
                 continue
 
         event15_ms = _trigger_event_time_ms(trigger15)
