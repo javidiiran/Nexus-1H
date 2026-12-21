@@ -151,7 +151,7 @@ BTC_DIRECTION_WINDOW_SECONDS = 3 * 60 * 60
 def _btc_direction_window_status(
     state: dict[str, Any] | None, now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Allow lists/signals only during the three hours after a reported BTC 1H direction flip."""
+    """Allow lists/signals only during three hours after a BTC 1H direction flip or new-trend start."""
     now = now or utc_now()
     record = (state or {}).get("btc_direction_signal_window") or {}
     direction = str(record.get("direction") or "").strip().lower()
@@ -580,17 +580,29 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
         elif stage_changed:
             previous_stage = str(previous_stage_key).split(":", 1)[-1]
             lines.append(f"تغییر مرحله روند {direction_map[direction]}: {stage_map.get(previous_stage, 'نامشخص')} ← {stage_fa}")
-        if direction_changed and previous_direction in ("bullish", "bearish") and direction in ("bullish", "bearish"):
+        previous_stage = str(previous_stage_key).split(":", 1)[-1].strip().lower() if previous_stage_key else None
+        early_stages = {"early", "developing", "transition"}
+        entered_early_stage = (
+            direction in ("bullish", "bearish")
+            and stage_raw in early_stages
+            and previous_stage not in early_stages
+        )
+        open_signal_window = (
+            direction_changed and direction in ("bullish", "bearish")
+        ) or entered_early_stage
+        if open_signal_window:
             window_start = utc_now()
             window_end = window_start + timedelta(seconds=BTC_DIRECTION_WINDOW_SECONDS)
+            trigger = "reported_btc_1h_direction_flip" if direction_changed else "reported_btc_1h_new_trend_start"
             state["btc_direction_signal_window"] = {
-                "direction": direction,
+                "direction": direction, "stage": stage_raw,
                 "started_at": window_start.isoformat(),
                 "expires_at": window_end.isoformat(),
-                "trigger": "reported_btc_1h_direction_flip",
+                "trigger": trigger,
                 "previous_direction": previous_direction,
+                "previous_stage": previous_stage,
             }
-            lines.append("مهلت تشکیل فهرست و صدور سیگنال در جهت جدید: فقط سه ساعت از زمان همین گزارش.")
+            lines.append("مهلت تشکیل فهرست و صدور سیگنال فقط سه ساعت از زمان این گزارش باز است؛ فقط در جهت روند فعلی BTC.")
         elif direction_changed and direction not in ("bullish", "bearish"):
             state["btc_direction_signal_window"] = {
                 "direction": direction, "started_at": None, "expires_at": None,
@@ -598,7 +610,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
             }
             lines.append("با خنثی شدن جهت BTC، تشکیل فهرست و صدور سیگنال متوقف می‌شود.")
         elif stage_changed:
-            lines.append("تغییر مرحله، پنجره سه‌ساعته را تمدید یا دوباره فعال نمی‌کند.")
+            lines.append("تغییر مرحله به میانه/انتهای روند، پنجره سه‌ساعته را تمدید یا دوباره فعال نمی‌کند.")
         lines.append("فهرست و سیگنال فقط در جهت روند مجاز BTC و در پنجره زمانی فعال خواهند بود.")
         try:
             if not send_telegram("\n".join(lines), include_menu=False):
@@ -679,7 +691,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         "independent_cycle_id": str(uuid.uuid4()),
     }
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
-    # The reported direction flip opens the three-hour list/signal window.
+    # A direction flip or transition into the early stage opens the three-hour list/signal window.
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
