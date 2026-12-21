@@ -781,56 +781,69 @@ class TrendIntelligenceEngine:
         btc_gate = self._btc_gate(engine1_context)
         direction = btc_gate.get("direction")
         gate_active = bool(btc_gate.get("active"))
-        scoring_assets = {
+        available_assets = {
             key: value for key, value in assets.items()
             if isinstance(value, dict) and value.get("data_status") == "ok"
         } if gate_active else {}
-        volumes = [_number((x.get("derivatives") or {}).get("quote_volume_24h"))
-                   for x in scoring_assets.values()]
-        max_volume = max((x for x in volumes if x is not None and x > 0), default=0.0)
-
-        movers = [(key, _number(((x.get("daily_trend") or {}).get("return_24h_pct"))))
-                  for key, x in scoring_assets.items()]
-        aligned = [(k, v) for k, v in movers if v is not None and
-                   ((direction == "bullish" and v > 0) or (direction == "bearish" and v < 0))]
-        daily_leaders = {k for k, _ in sorted(
-            aligned, key=lambda item: abs(item[1]), reverse=True)[:10]}
+        movers = [(key, _number(((value.get("daily_trend") or {}).get("return_24h_pct")))
+                  for key, value in available_assets.items()]
+        aligned = [(key, value) for key, value in movers if value is not None and
+                   ((direction == "bullish" and value > 0) or
+                    (direction == "bearish" and value < 0))]
+        daily_ordered = sorted(aligned, key=lambda item: abs(item[1]), reverse=True)
+        daily_shortlist = daily_ordered[:MAX_CANDIDATES]
+        daily_leaders = {key for key, _ in daily_shortlist}
+        daily_rank = {key: index for index, (key, _) in enumerate(daily_shortlist, 1)}
+        daily_top10_keys = {key for key, _ in daily_shortlist[:10]}
+        # Strict order: first form the same-direction daily top-20 universe;
+        # only then calculate each shortlisted asset's technical/overall score.
+        scoring_assets = {key: available_assets[key] for key in daily_leaders}
+        volumes = [_number((value.get("derivatives") or {}).get("quote_volume_24h"))
+                   for value in scoring_assets.values()]
+        max_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
 
         evaluations = []
         for key, asset in scoring_assets.items():
-            item = _asset_score(asset, max_volume, key in daily_leaders, direction_override=direction)
+            item = _asset_score(asset, max_volume, True, direction_override=direction)
             item["source_key"] = str(key)
             item["btc_direction"] = direction
+            item["daily_mover_rank"] = daily_rank.get(key)
+            item["daily_mover_top20_aligned"] = True
+            item["daily_mover_top10_aligned"] = key in daily_top10_keys
             evaluations.append(item)
         for key, asset in assets.items():
             if key not in scoring_assets:
+                valid_data = key in available_assets
+                skip_reasons = (["outside_directional_daily_top20"] if valid_data else
+                                list(btc_gate.get("rejection_reasons") or ["asset_data_unavailable"]))
                 evaluations.append({
                     "symbol": str((asset or {}).get("symbol") or key).upper(),
                     "source_key": str(key), "direction": direction or "unknown",
-                    "phase": "skipped_by_btc_1h_gate", "score": None, "eligible": False,
-                    "evaluation_status": "not_scored",
-                    "rejection_reasons": list(btc_gate.get("rejection_reasons") or ["asset_data_unavailable"]),
+                    "phase": "outside_daily_top20" if valid_data else "skipped_by_btc_1h_gate",
+                    "score": None, "eligible": False, "evaluation_status": "not_scored",
+                    "rejection_reasons": skip_reasons,
                     "evidence": [], "daily": {}, "hourly": {}, "quote_volume_24h": None,
                 })
         eligible = [x for x in evaluations if x.get("eligible") is True]
         daily_top = set(id(x) for x in sorted(
             eligible, key=lambda x: float((x.get("components") or {}).get("daily_adx_er", 0.0)), reverse=True)[:10])
         for item in eligible:
-            item["daily_mover_top10_aligned"] = bool(item.get("daily_leader"))
+            item["daily_mover_top20_aligned"] = True
+            item["daily_mover_top10_aligned"] = bool(item.get("daily_mover_top10_aligned"))
             item["daily_adx_er_top10"] = id(item) in daily_top
             item["priority_bonus"] = (5.0 if item["daily_mover_top10_aligned"] else 0.0) + (
                 3.0 if item["daily_adx_er_top10"] else 0.0)
             item["score_before_priority_bonus"] = item["score"]
             item["score"] = round(min(100.0, item["score"]+item["priority_bonus"]), 2)
+        # Once the daily top-20 universe is fixed, rank candidates by their
+        # complete directional score; daily rank is only a final tie-breaker.
         eligible.sort(key=lambda x: (
-            bool(x.get("daily_mover_top10_aligned")),
-            (x.get("components") or {}).get("aligned_24h_return_pct", 0.0)
-                if x.get("daily_mover_top10_aligned") else 0.0,
-            (x.get("components") or {}).get("daily_adx_er", 0.0),
             x.get("score", 0.0),
+            (x.get("components") or {}).get("daily_adx_er", 0.0),
             (x.get("components") or {}).get("multi_timeframe_adx_er_smoothness", 0.0),
             (x.get("components") or {}).get("zone_quality", 0.0),
             x.get("quote_volume_24h") or 0.0,
+            -(x.get("daily_mover_rank") or 999),
         ), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
@@ -882,11 +895,11 @@ class TrendIntelligenceEngine:
                 "scored_count": len(scoring_assets), "eligible_count": len(eligible),
                 "rejection_counts": rejection_counts, "zone_rejection_counts": zone_rejections,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 is valid; no weak candidates are added to fill the list.",
+                "selection_note": "The universe is first restricted to the top 20 daily movers in the permitted direction; candidates failing technical eligibility are removed and the list may contain fewer than 20.",
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "daily_leader_review": {
-                "policy": "Top 10 same-direction 24h movers and top 10 daily ADX/ER are ranking bonuses only.",
+                "policy": "First restrict to the 20 strongest same-direction 24h movers; calculate the complete score only for those 20, then apply remaining technical eligibility and rank by total score. Top 10 mover and top 10 daily ADX/ER markers remain bonuses.",
                 "gainers": [{"symbol": k, "return_24h_pct": v} for k, v in sorted(
                     [(k,v) for k,v in movers if v is not None and v>0], key=lambda x:x[1], reverse=True)[:10]],
                 "losers": [{"symbol": k, "return_24h_pct": v} for k,v in sorted(
