@@ -58,31 +58,47 @@ class AutomaticSignalGateTests(unittest.TestCase):
         )
         self.assertNotIn("manual_override", expired)
 
-    def test_new_btc_trend_during_override_keeps_normal_five_hour_window(self):
+    def test_same_direction_new_five_hour_window_cancels_override_immediately(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         window = {"btc_direction_signal_window": {
-            "direction": "bearish", "started_at": "2026-12-21T11:45:00+00:00",
+            "direction": "bullish", "started_at": "2026-12-21T11:45:00+00:00",
             "expires_at": "2026-12-21T16:45:00+00:00",
-        }}
+        }, "btc_hourly_direction": "bullish"}
         override = {"activated_at": "2026-12-21T11:00:00+00:00",
-                    "expires_at": "2026-12-21T13:00:00+00:00"}
-        active = runner._btc_signal_window_gate(
-            window, override, "bearish", now + timedelta(hours=2)
-        )
-        self.assertTrue(active["active"])
-        self.assertNotIn("manual_override", active)
-        self.assertNotIn("manual_override", active)
+                    "expires_at": "2026-12-21T13:00:00+00:00",
+                    "activation_btc_direction": "bullish",
+                    "activation_window_started_at": None}
+        result = runner._btc_signal_window_gate(window, override, "bullish", now)
+        self.assertTrue(result["active"])
+        self.assertTrue(result["manual_override_cancelled"])
+        self.assertEqual(result["cancel_reason"], "new_five_hour_window_started")
 
-    def test_manual_override_never_bypasses_btc_direction_mismatch(self):
+    def test_btc_direction_reversal_cancels_override_without_new_window(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         window = {"btc_direction_signal_window": {
-            "direction": "bearish", "started_at": "2026-12-21T06:00:00+00:00",
-            "expires_at": "2026-12-21T11:00:00+00:00",
-        }}
-        override = {"activated_at": "2026-12-21T11:30:00+00:00",
-                    "expires_at": "2026-12-21T13:30:00+00:00"}
+            "direction": "bullish", "started_at": "2026-12-21T10:00:00+00:00",
+            "expires_at": "2026-12-21T15:00:00+00:00",
+        }, "btc_hourly_direction": "bearish"}
+        override = {"activated_at": "2026-12-21T11:00:00+00:00",
+                    "expires_at": "2026-12-21T13:00:00+00:00",
+                    "activation_btc_direction": "bullish",
+                    "activation_window_started_at": "2026-12-21T10:00:00+00:00"}
+        result = runner._btc_signal_window_gate(window, override, "bearish", now)
+        self.assertTrue(result["manual_override_cancelled"])
+        self.assertEqual(result["cancel_reason"], "btc_direction_reversed")
+
+    def test_cancelled_override_cannot_reactivate(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        window = {"btc_direction_signal_window": {
+            "direction": "bullish", "started_at": "2026-12-21T10:00:00+00:00",
+            "expires_at": "2026-12-21T15:00:00+00:00",
+        }, "btc_hourly_direction": "bullish"}
+        override = {"activated_at": "2026-12-21T11:00:00+00:00",
+                    "expires_at": "2026-12-21T13:00:00+00:00",
+                    "activation_btc_direction": "bullish",
+                    "activation_window_started_at": "2026-12-21T10:00:00+00:00",
+                    "cancelled_at": "2026-12-21T11:50:00+00:00"}
         result = runner._btc_signal_window_gate(window, override, "bullish", now)
-        self.assertEqual(result["direction"], "bearish")
         self.assertNotIn("manual_override", result)
 
     def setUp(self):
