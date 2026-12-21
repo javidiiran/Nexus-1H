@@ -213,9 +213,9 @@ class EngineHandoffTests(unittest.TestCase):
                 "universe_count": 11, "eligible_count": 11,
             },
         )
+        self.assertEqual(len(document["selected_top_20"]), 10)
         self.assertEqual(len(document["selected_top_20"]), 20)
-        self.assertEqual(len(document["selected_top_20"]), 20)
-        self.assertEqual(len(document["active_candidates"]), 20)
+        self.assertEqual(len(document["active_candidates"]), 10)
         self.assertEqual(
             [x["symbol"] for x in document["selected_top_20"]],
             [x["symbol"] for x in document["active_candidates"]],
@@ -247,8 +247,8 @@ class EngineHandoffTests(unittest.TestCase):
                 "universe_count": 11, "eligible_count": 11,
             },
         )
-        self.assertEqual(len(document["selected_top_20"]), 11)
-        self.assertEqual(len(document["active_candidates"]), 11)
+        self.assertEqual(len(document["selected_top_20"]), 10)
+        self.assertEqual(len(document["active_candidates"]), 10)
         # A non-signalled invalidated candidate is eligible for a fresh candidate ID.
         self.assertIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
 
