@@ -147,7 +147,11 @@ def parse_time(value: str | None) -> datetime | None:
 
 def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     try:
-        value = int(float((trigger or {}).get("trigger_candle_time_ms")))
+        item = trigger or {}
+        raw = item.get("trigger_candle_close_time_ms")
+        if raw is None:
+            raw = item.get("trigger_candle_time_ms")
+        value = int(float(raw))
     except (TypeError, ValueError, OverflowError):
         return None
     return value * 1000 if value < 10_000_000_000 else value
