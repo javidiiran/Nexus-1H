@@ -820,19 +820,12 @@ def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | 
     )
 
 
-def _engine2_candidate_rank_key(item: dict[str, Any]) -> tuple[float, ...]:
-    """Use Engine 2's composite score, with multi-timeframe quality as a tie-breaker."""
+def _engine2_candidate_rank_key(item: dict[str, Any]) -> tuple[float, float]:
+    """Rank eligible in-zone candidates by aligned daily return, then overall score."""
     components = item.get("components") or {}
-    daily_mover = bool(item.get("daily_mover_top10_aligned"))
     return (
-        daily_mover,
-        float(components.get("aligned_24h_return_pct") or 0.0) if daily_mover else 0.0,
-        float(components.get("daily_adx_er_priority") or 0.0),
+        float(components.get("aligned_24h_return_pct") or 0.0),
         float(item.get("score") or 0.0),
-        float(components.get("multi_timeframe_adx_er_smoothness") or 0.0),
-        float(components.get("zone_quality") or 0.0),
-        float(components.get("zone_freshness") or 0.0),
-        float(item.get("quote_volume_24h") or 0.0),
     )
 
 
