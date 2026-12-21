@@ -51,10 +51,10 @@ class ReportingRegressionTests(unittest.TestCase):
         xaut_line = format_market_asset_summary("PF_XAUTUSD", xaut)
         self.assertIn("🟢 PF_XBTUSD | خستگی ۱H: نامشخص | رشد روزانه: +2.50% | رشد ساعتی: +0.80%", btc_line)
         self.assertIn("🔴 PF_XAUTUSD | خستگی ۱H: نامشخص | رشد روزانه: -1.20% | رشد ساعتی: -0.30%", xaut_line)
-        self.assertIn("مرحله: میانه روند سالم", btc_line)
+        self.assertIn("مرحله: میانهٔ روند", btc_line)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", btc_line)
         self.assertNotIn("5m=صعودی", btc_line)
-        self.assertIn("روند یک‌ساعته: صعودی | مرحله: میانه روند سالم", btc_line)
+        self.assertIn("روند یک‌ساعته: صعودی | مرحله: میانهٔ روند", btc_line)
         header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
         joined = "\n".join(header)
         self.assertIn("🟢 PF_XBTUSD", joined)
@@ -108,7 +108,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("شاخص خالص پهنای بازار", report)
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
-        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: میانه روند سالم", report)
+        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: میانهٔ روند", report)
         self.assertNotIn("تأیید 4H BTC", report)
         self.assertNotIn("قدرت: زیاد", report)
         self.assertNotIn("ADX", report)
@@ -130,8 +130,8 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("جهت مجاز نهایی برای کل فهرست: صعودی", permission)
         self.assertIn("مجوز یک‌ساعته BTC: فعال", permission)
         self.assertEqual(len(trends), 3)
-        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند سالم", trends[0])
-        self.assertIn("روند چهارساعته BTC: نزولی | مرحله: میانه روند سالم", trends[1])
+        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانهٔ روند", trends[0])
+        self.assertIn("روند چهارساعته BTC: نزولی | مرحله: میانهٔ روند", trends[1])
         self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", trends[2])
 
     def test_four_hour_permission_stage_is_reported_from_four_hour_gate_snapshot(self):
@@ -140,7 +140,7 @@ class ReportingRegressionTests(unittest.TestCase):
         btc = {
             "daily_trend": {"direction": "bearish", "trend_stage": "persistent"},
             "four_hour_trend": {"direction": "neutral", "trend_stage": "transition",
-                                "trend_stage_fa": "گذار / بدون روند معتبر"},
+                                "trend_stage_fa": "رنج"},
             "regime": {"1h": {"direction": "bullish", "stage": "early"},
                        "4h": {"direction": "bearish", "stage": "middle"}},
         }
@@ -150,7 +150,7 @@ class ReportingRegressionTests(unittest.TestCase):
         trends = format_btc_regime_report_lines(btc)
         self.assertIn("جهت مجاز نهایی برای کل فهرست: بدون جهت مجاز", permission)
         self.assertIn("مجوز چهارساعته BTC: بسته", permission)
-        self.assertIn("روند چهارساعته BTC: خنثی | مرحله: گذار / بدون روند معتبر", trends[1])
+        self.assertIn("روند چهارساعته BTC: خنثی | مرحله: رنج", trends[1])
         self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", trends[2])
 
 
