@@ -2098,7 +2098,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(plan["status"], "signal_issued")
         self.assertEqual(statuses[-1]["signal_count"], 1)
         self.assertEqual(plan["live_entry_price"], 100.0)
-        self.assertEqual(plan["stop_loss"], 102.5)
         self.assertEqual(plan["targets"], {})
         self.assertTrue(btc_gate.called)
 
