@@ -283,66 +283,34 @@ def send_market_report() -> None:
 
 
 def send_current_assets_report() -> None:
-    """Show the latest persisted Engine 1 asset-status snapshot; never trigger a scan."""
+    """Show only the latest persisted BTC status; never trigger a scan."""
     try:
         context = _load_engine1_snapshot()
         generated_at = context.get("generated_at")
         age_seconds = _timestamp_age_seconds(generated_at)
-        from main import format_asset_summary, format_market_asset_summary, tehran_timestamp
+        from main import format_market_asset_summary, tehran_timestamp
 
         age_text = (
             "نامشخص" if age_seconds is None
             else f"{max(0, int(age_seconds)) // 60} دقیقه و {max(0, int(age_seconds)) % 60} ثانیه"
         )
         lines = [
-            "📊 NEXUS FUTURES | گزارش وضعیت فعلی ارزها",
+            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین",
             f"زمان ثبت آخرین چرخه: {tehran_timestamp(generated_at)} (تهران)",
             f"سن snapshot: {age_text}",
             "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اسکن جدید و بدون درخواست تازه از Kraken.",
         ]
         if age_seconds is None or age_seconds > 15 * 60 or age_seconds < -5 * 60:
             lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است؛ فقط آخرین داده ذخیره‌شده نمایش داده می‌شود.")
-
         six_tf = context.get("six_timeframe_ratings") or context.get("technical_ratings") or {}
         btc = context.get("btc") or {}
-        assets = context.get("assets") if isinstance(context.get("assets"), dict) else {}
-        lines.extend(["", "BTC:", format_market_asset_summary("PF_XBTUSD", btc, six_tf)])
-        xaut = assets.get("PF_XAUTUSD")
-        if isinstance(xaut, dict):
-            lines.extend(["", "طلا XAUT:", format_market_asset_summary("PF_XAUTUSD", xaut, six_tf)])
-
-        rendered: set[str] = {"PF_XBTUSD"}
-        if isinstance(xaut, dict):
-            rendered.add("PF_XAUTUSD")
-        count = 0
-        for symbol, item in assets.items():
-            normalized = str(symbol or "").upper()
-            if normalized in rendered or not isinstance(item, dict):
-                continue
-            row = dict(item)
-            row.setdefault("symbol", normalized)
-            lines.append(format_asset_summary(row, six_tf))
-            rendered.add(normalized)
-            count += 1
-        for item in context.get("leaders") or []:
-            if not isinstance(item, dict):
-                continue
-            symbol = str(item.get("symbol") or "").upper()
-            if not symbol or symbol in rendered:
-                continue
-            lines.append(format_asset_summary(item, six_tf))
-            rendered.add(symbol)
-            count += 1
-        lines.insert(4, f"تعداد دارایی‌های دارای گزارش: {len(rendered)}")
-        if count == 0 and not xaut:
-            lines.append("⚠️ در snapshot ذخیره‌شده، جزئیات ارزهای دیگر موجود نیست.")
+        lines.extend(["", format_market_asset_summary("PF_XBTUSD", btc, six_tf)])
         send_report("\n".join(lines))
     except Exception as exc:
         send_report(
-            "📊 NEXUS FUTURES | گزارش وضعیت فعلی ارزها\n"
-            f"دریافت آخرین snapshot موتور اول ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
+            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین\n"
+            f"دریافت آخرین snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
-
 
 def _safe_float(value: Any) -> float | None:
     try:
@@ -871,6 +839,54 @@ def clear_final_signal_archive() -> int:
     raise RuntimeError("پاک‌سازی آرشیو به‌دلیل تغییر هم‌زمان فایل انجام نشد؛ دوباره تلاش کنید.")
 
 
+def activate_closed_signal_window() -> dict[str, Any]:
+    """Persist a two-hour manual bypass of the five-hour lifecycle window."""
+    if not GITHUB_TOKEN:
+        raise RuntimeError("توکن GitHub برای ثبت موقت پنجره سیگنال در دسترس نیست.")
+    path = "data/engine3_signal_window_override.json"
+    url = f"{GITHUB_API}/repos/{REPO}/contents/{path}"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    activated_at = datetime.now(timezone.utc)
+    expires_at = activated_at + __import__("datetime").timedelta(hours=2)
+    document = {
+        "schema_version": "nexus.engine3.signal_window_override.v1",
+        "activated_at": activated_at.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "duration_seconds": 7200,
+        "reason": "telegram_manual_closed_window_button",
+    }
+    for attempt in range(6):
+        current = requests.get(url, headers=headers, params={"ref": "main"}, timeout=TIMEOUT)
+        sha = None
+        if current.status_code == 404:
+            pass
+        else:
+            current.raise_for_status()
+            sha = current.json().get("sha")
+        body = {
+            "message": "Activate two-hour NEXUS Engine 3 closed-window signal search",
+            "content": base64.b64encode(
+                json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            ).decode("ascii"),
+            "branch": "main",
+        }
+        if sha:
+            body["sha"] = sha
+        saved = requests.put(url, headers=headers, json=body, timeout=TIMEOUT)
+        if saved.status_code in (409, 422) and attempt < 5:
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        saved.raise_for_status()
+        if not (saved.json().get("content") or {}).get("sha"):
+            raise RuntimeError("GitHub ثبت پنجره موقت را تأیید نکرد.")
+        return document
+    raise RuntimeError("ثبت پنجره موقت به‌دلیل تغییر هم‌زمان فایل انجام نشد؛ دوباره تلاش کنید.")
+
+
 def trigger_full_scan() -> None:
     # Engine 1 is a long-lived 10-minute publisher. Dispatching another Engine 1
     # run queues behind that session, so the existing Market Scan button must
@@ -954,6 +970,19 @@ def handle_update(update: dict[str, Any]) -> bool:
             send_market_report()
         elif action == "current_assets":
             send_current_assets_report()
+        elif action == "closed_signal_window":
+            override = activate_closed_signal_window()
+            expires = datetime.fromisoformat(override["expires_at"]).astimezone(ZoneInfo("Asia/Tehran"))
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID,
+                "text": (
+                    "🔓 سیگنال‌یابی با پنجره بسته فعال شد. فیلتر زمانی پنج‌ساعته تا دو ساعت غیرفعال است؛ "
+                    "سه تأیید تکنیکال و تأیید زنده جهت BTC همچنان الزامی‌اند. "
+                    f"پایان مهلت: {expires.strftime('%Y-%m-%d %H:%M:%S')} (تهران). "
+                    "اگر در این فاصله تغییر جهت جدید BTC ثبت شود، پنجره عادی پنج‌ساعته از زمان همان تغییر آغاز می‌شود و مستقل از پایان این مهلت ادامه خواهد داشت."
+                ),
+                "reply_markup": keyboard(),
+            })
         elif action == "full_scan":
             telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد."})
             trigger_full_scan()
@@ -1005,7 +1034,8 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
-        [{"text": "📊 گزارش وضعیت فعلی ارزها", "callback_data": "current_assets"}],
+        [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
+        [{"text": "🔓 سیگنال‌یابی با پنجره بسته (۲ ساعت)", "callback_data": "closed_signal_window"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
