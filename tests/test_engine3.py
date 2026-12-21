@@ -502,7 +502,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_trigger")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_color_transition")
 
 
 
