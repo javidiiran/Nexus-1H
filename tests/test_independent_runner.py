@@ -2004,6 +2004,20 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(wide_stop_result["valid"], wide_stop_result)
         self.assertGreater(wide_stop_result["margin_loss_pct_at_recommended_leverage"], 30.0)
 
+    def test_final_signal_geometry_reanchors_stop_and_filters_targets_at_live_price(self):
+        from nexus.independent_runner import _final_signal_geometry
+        plan = {
+            "stop_loss": 99.0,
+            "swing_high_15m": 102.0,
+            "stop_atr_buffer_15m": 0.5,
+            "targets": {"tp1": 101.0, "tp2": 98.0, "tp3": 95.0},
+        }
+        geometry = _final_signal_geometry(plan, 100.0, "bearish")
+        self.assertTrue(geometry["valid"], geometry)
+        self.assertEqual(geometry["entry_price"], 100.0)
+        self.assertEqual(geometry["stop_loss"], 102.5)
+        self.assertEqual(geometry["targets"], {"tp1": 98.0, "tp2": 95.0})
+
     def test_signal_gate_does_not_apply_live_price_or_risk_cap_as_extra_conditions(self):
         beyond_target = {
             "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -2032,7 +2046,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
-    def test_completed_three_confirmations_wait_when_no_structural_target_exists(
+    def test_completed_three_confirmations_issue_without_target_and_reanchor_live_levels(
         self, save, planner_class, prices, btc_gate
     ):
         now = datetime.now(timezone.utc)
@@ -2048,7 +2062,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "signal_gate_status": "waiting_for_final_btc_gate",
             "entry_setup_confirmed": True,
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
-            "entry": 101.0, "stop_loss": 102.0, "targets": {},
+            "entry": 101.0, "stop_loss": 99.0, "targets": {"tp1": 101.0, "tp2": 98.0},
+            "swing_high_15m": 102.0, "stop_atr_buffer_15m": 0.5,
             "15m_trigger": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=20)).timestamp() * 1000)},
             "5m_alignment": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=5)).timestamp() * 1000)},
             "1m_macd_alignment": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=1)).timestamp() * 1000)},
@@ -2079,10 +2094,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(plan["condition_status"]["structural_target_available"])
         self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
         self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
-        self.assertEqual(plan["signal_gate_status"], "waiting_for_valid_live_risk_geometry")
-        self.assertEqual(plan["status"], "waiting_confirmation")
-        self.assertEqual(statuses[-1]["signal_count"], 0)
-        self.assertEqual(statuses[-1]["plans"][0]["targets"], {})
+        self.assertEqual(plan["signal_gate_status"], "signal_issued")
+        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(statuses[-1]["signal_count"], 1)
+        self.assertEqual(plan["live_entry_price"], 100.0)
+        self.assertEqual(plan["stop_loss"], 102.5)
+        self.assertEqual(plan["targets"], {"tp1": 98.0})
         self.assertTrue(btc_gate.called)
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
