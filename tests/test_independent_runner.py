@@ -122,6 +122,18 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(expired["active"])
         self.assertEqual(expired["reason"], "five_hour_direction_window_expired")
 
+    def test_existing_three_hour_window_is_extended_to_five_hours_from_original_start(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        legacy = {"btc_direction_signal_window": {
+            "direction": "bullish",
+            "started_at": "2026-12-21T11:00:00+00:00",
+            "expires_at": "2026-12-21T14:00:00+00:00",
+        }}
+        active = _btc_direction_window_status(legacy, now)
+        self.assertTrue(active["active"])
+        self.assertEqual(active["expires_at"], "2026-12-21T16:00:00+00:00")
+        self.assertEqual(active["remaining_seconds"], 14400)
+
     def test_btc_direction_window_is_closed_without_a_reported_direction_flip(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         self.assertFalse(_btc_direction_window_status({}, now)["active"])
