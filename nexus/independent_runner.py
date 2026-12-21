@@ -151,7 +151,7 @@ BTC_DIRECTION_WINDOW_SECONDS = 5 * 60 * 60
 def _btc_direction_window_status(
     state: dict[str, Any] | None, now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Allow final signals only during three hours after a BTC 1H direction flip or new-trend start."""
+    """Allow final signals only during five hours after a BTC 1H direction flip or new-trend start."""
     now = now or utc_now()
     record = (state or {}).get("btc_direction_signal_window") or {}
     direction = str(record.get("direction") or "").strip().lower()
