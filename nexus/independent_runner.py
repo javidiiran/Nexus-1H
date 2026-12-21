@@ -1185,8 +1185,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     for old in previous_active:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
-        if key not in current_keys:
-            continue
         if cid and cid in resolved_ids:
             resolution = resolved.get(cid) or {}
             if (
@@ -1220,6 +1218,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "candidate_id": cid, "blocked_at": now.isoformat(),
                 "reason": "btc_direction_changed",
             }
+            continue
+        # Same-direction incumbents remain only while still inside the current
+        # daily top-ten shortlist; no historical candidate bypasses the new gate.
+        if key not in current_keys:
             continue
         if not hourly_direction_unchanged:
             continue
