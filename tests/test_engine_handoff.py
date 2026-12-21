@@ -34,6 +34,11 @@ class EngineHandoffTests(unittest.TestCase):
         btc_stage = (raw_result.get("btc_gate") or {}).get("stage") or "persistent"
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "btc_direction_window": ({
+                "direction": btc_direction,
+                "started_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+                "expires_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+            } if btc_direction in ("bullish", "bearish") else None),
             "btc": {"daily_trend": {
                 "status": "ok", "direction": btc_direction, "trend_stage": btc_stage,
                 "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 3600 * 1000,
