@@ -9,6 +9,45 @@ def candle(ts, value, volume=1000):
 
 
 class EngineThreeTests(unittest.TestCase):
+    def test_15m_macd_accepts_transition_earlier_in_five_bars_when_latest_is_dark(self):
+        bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
+        # Older light-red -> dark-red transition, with the newest closed bar still dark-red.
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+
+    def test_15m_macd_rejects_if_latest_closed_bar_is_not_dark(self):
+        bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
+        # A valid light-red -> dark-red pair exists, but the newest bar turns light again.
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.44]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertFalse(result["confirmed"])
+
+    def test_15m_macd_sell_accepts_light_green_to_dark_green_with_latest_dark(self):
+        bars = [candle(i * 900000, 100-i*0.1) for i in range(60)]
+        histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bearish", "15m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+
+    def test_5m_macd_keeps_original_latest_transition_behavior(self):
+        bars = [candle(i * 300000, 100+i*0.1) for i in range(60)]
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.44]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(bars, "bullish", "5m", lookback_bars=5)
+        self.assertFalse(result["confirmed"])
+
+
     def setUp(self):
         self.now = 2_000_000_000_000
         self.candidate = {
