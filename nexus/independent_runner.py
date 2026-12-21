@@ -605,7 +605,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
                 "previous_direction": previous_direction,
                 "previous_stage": previous_stage,
             }
-            lines.append("مهلت تشکیل فهرست و صدور سیگنال فقط سه ساعت از زمان این گزارش باز است؛ فقط در جهت روند فعلی BTC.")
+            lines.append("مهلت صدور سیگنال فقط سه ساعت از زمان شروع روند جدید BTC باز است؛ فهرست تا زمان وجود روند مشخص صعودی/نزولی به‌روزرسانی می‌شود.")
         elif direction_changed and direction not in ("bullish", "bearish"):
             state["btc_direction_signal_window"] = {
                 "direction": direction, "started_at": None, "expires_at": None,
@@ -614,7 +614,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
             lines.append("با خنثی شدن جهت BTC، تشکیل فهرست و صدور سیگنال متوقف می‌شود.")
         elif stage_changed:
             lines.append("تغییر مرحله به میانه/انتهای روند، پنجره سه‌ساعته را تمدید یا دوباره فعال نمی‌کند.")
-        lines.append("فهرست و سیگنال فقط در جهت روند مجاز BTC و در پنجره زمانی فعال خواهند بود.")
+        lines.append("فهرست با وجود روند مشخص BTC به‌روزرسانی می‌شود؛ صدور سیگنال علاوه بر هم‌جهتی، به پنجره سه‌ساعته شروع روند وابسته است.")
         try:
             if not send_telegram("\n".join(lines), include_menu=False):
                 return False
@@ -1110,30 +1110,16 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "active": False, "remaining_seconds": 0,
             "reason": "btc_direction_does_not_match_reported_window",
         })
-    if not direction_window["active"]:
-        raw_result["selected_top_20"] = []
-        raw_result["btc_gate"] = {
-            **(raw_result.get("btc_gate") or {}),
-            "active": False,
-            "rejection_reasons": list((raw_result.get("btc_gate") or {}).get("rejection_reasons") or [])
-                + ["btc_three_hour_direction_window_closed"],
-            "direction_window": direction_window,
-        }
-        raw_result["selection_diagnostics"] = {
-            **(raw_result.get("selection_diagnostics") or {}),
-            "direction_window": direction_window,
-            "eligible_count": 0,
-            "selected_count": 0,
-            "rejection_counts": {
-                **((raw_result.get("selection_diagnostics") or {}).get("rejection_counts") or {}),
-                "btc_three_hour_direction_window_closed": len(context.get("assets") or {}),
-            },
-        }
-    else:
-        raw_result["btc_gate"] = {
-            **(raw_result.get("btc_gate") or {}),
-            "direction_window": direction_window,
-        }
+    # The three-hour lifecycle window controls final signal issuance only.
+    # Engine 2 discovery remains available whenever BTC has a valid directional 1H regime.
+    raw_result["btc_gate"] = {
+        **(raw_result.get("btc_gate") or {}),
+        "direction_window": direction_window,
+    }
+    raw_result["selection_diagnostics"] = {
+        **(raw_result.get("selection_diagnostics") or {}),
+        "direction_window": direction_window,
+    }
     previous, _ = load_json(ENGINE2_PATH, token, repository, default={})
     previous = previous if isinstance(previous, dict) else {}
     engine3_state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
@@ -2078,13 +2064,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "active": False, "remaining_seconds": 0,
             "reason": "btc_direction_does_not_match_reported_window",
         })
-    if not direction_window["active"]:
-        candidates = []
-    # The three-hour BTC direction window is a hard admission and signal gate.
-    # No provisional list or final signal is allowed outside this reported window.
-    # Keep calculating and publishing provisional plans for every Engine 2
-    # candidate even while BTC is neutral/opposite; only final signal issuance
-    # is blocked later by _btc_final_signal_gate().
+    # Keep Engine 2 candidates and provisional plans visible after the
+    # three-hour window expires. The window is checked only immediately before
+    # final signal issuance below; BTC 1H directional permission remains separate.
     handoff_candidate_count = len(candidates)
     signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
