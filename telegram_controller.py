@@ -175,6 +175,33 @@ def _timestamp_age_seconds(value: str | None) -> float | None:
         return None
 
 
+def _btc_direction_window_open(
+    window: dict[str, Any] | None, expected_direction: str | None,
+    current_direction: str | None = None, now: datetime | None = None,
+) -> bool:
+    """Revalidate the three-hour BTC flip window at the moment a Telegram report is requested."""
+    record = window if isinstance(window, dict) else {}
+    direction = str(record.get("direction") or "").strip().lower()
+    started = record.get("started_at")
+    expires = record.get("expires_at")
+    if direction not in ("bullish", "bearish") or direction != str(expected_direction or "").lower():
+        return False
+    if current_direction is not None and direction != str(current_direction).lower():
+        return False
+    try:
+        start_at = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
+        end_at = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+        if start_at.tzinfo is None:
+            start_at = start_at.replace(tzinfo=timezone.utc)
+        if end_at.tzinfo is None:
+            end_at = end_at.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return False
+    checked_at = now or datetime.now(timezone.utc)
+    checked_at = checked_at.astimezone(timezone.utc)
+    return start_at.astimezone(timezone.utc) <= checked_at < end_at.astimezone(timezone.utc)
+
+
 def _tehran_signal_time_and_age(value: str | None) -> tuple[str, str]:
     age = _timestamp_age_seconds(value)
     if age is None:
@@ -313,6 +340,17 @@ def send_top20_candidates() -> None:
     btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate_open = bool(gate.get("active"))
+    direction_window = gate.get("direction_window") or document.get("btc_direction_window") or {}
+    if not gate_open or not _btc_direction_window_open(
+        direction_window, permitted_direction, btc_hourly_direction
+    ):
+        send_report(
+            "📊 NEXUS FUTURES | لیست ارزها\n"
+            "پنجرهٔ سه‌ساعتهٔ پس از تغییر جهت BTC بسته یا منقضی شده است؛ "
+            "در این وضعیت هیچ فهرست فعالی نمایش داده نمی‌شود. "
+            "فهرست فقط تا سه ساعت پس از گزارش تغییر جهت صعودی/نزولی و فقط در همان جهت مجاز است."
+        )
+        return
     if (
         len(candidates) > 20
         or not document.get("generated_at")
@@ -470,6 +508,22 @@ def send_entry_points_report() -> None:
         return
 
     checked_at = status.get("checked_at")
+    gate = status.get("btc_gate") or {}
+    market_context_for_window = status.get("market_context") or {}
+    btc_for_window = market_context_for_window.get("btc") or {}
+    btc_profile = ((btc_for_window.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
+    btc_tf_fallback = (btc_for_window.get("timeframes") or {}).get("1h") or {}
+    current_btc_direction = btc_profile.get("direction") or btc_tf_fallback.get("direction")
+    direction_window = gate.get("direction_window") or status.get("btc_direction_window") or {}
+    if not gate.get("active") or not _btc_direction_window_open(
+        direction_window, gate.get("direction"), current_btc_direction
+    ):
+        send_report(
+            "🎯 NEXUS FUTURES | نقطه ورود ارزها\n"
+            "پنجرهٔ سه‌ساعتهٔ پس از تغییر جهت BTC بسته یا منقضی شده است؛ "
+            "هیچ برنامهٔ ورود یا سیگنال جدیدی در خارج از این پنجره مجاز نیست."
+        )
+        return
     age_seconds = float("inf")
     try:
         stamp = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
