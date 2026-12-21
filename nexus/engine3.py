@@ -181,7 +181,11 @@ def _macd_color_transition_filter(
                 "lookback_closed_candles": lookback_bars,
                 "color_transition": transition, "zero_line_side": "below_zero" if side == "long" else "above_zero",
                 "trigger_candle_time_ms": stamp,
-                "histogram_previous": previous, "histogram": current,
+                "trigger_candle_close_time_ms": (
+                    stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+                    if stamp is not None else None
+                ),
+                "histogram_previous": previous, "histogram": current, "score": 1,
                 "checks": {
                     "previous_bar_correct_zero_line_side": True,
                     "previous_bar_light_color": True,
