@@ -108,7 +108,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_entry_report({"candidate_count": 0, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "plans": []}, market_context=context)
         self.assertIn("نزولی", report)
-        self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانه روند سالم", report)
+        self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانهٔ روند", report)
         self.assertNotIn("SMC", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
@@ -143,7 +143,7 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانه روند سالم", report)
+            self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانهٔ روند", report)
             self.assertNotIn("روند 1H BTC", report)
             self.assertNotIn("تأیید 4H BTC", report)
             self.assertNotIn("اطمینان:", report)
