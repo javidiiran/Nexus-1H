@@ -157,59 +157,49 @@ def _macd_color_transition_filter(
     offset = len(candles) - len(histogram)
     transition = "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green"
     if require_latest_dark:
-        window_start = max(1, len(histogram) - max(1, int(lookback_bars)))
         latest_previous, latest = float(histogram[-2]), float(histogram[-1])
         latest_is_dark = (
             latest < 0 and latest < latest_previous
             if side == "long" else latest > 0 and latest > latest_previous
         )
-        if latest_is_dark:
-            for index in range(len(histogram) - 1, window_start, -1):
-                previous, current = float(histogram[index - 1]), float(histogram[index])
-                light = (
-                    previous < 0 and (index < 2 or previous > float(histogram[index - 2]))
-                    if side == "long" else
-                    previous > 0 and (index < 2 or previous < float(histogram[index - 2]))
-                )
-                dark = (
-                    current < 0 and current < previous
-                    if side == "long" else current > 0 and current > previous
-                )
-                if light and dark:
-                    candle_index = offset + index
-                    raw_time = candles[candle_index].get("time")
-                    try:
-                        stamp = int(float(raw_time))
-                        if stamp < 10_000_000_000:
-                            stamp *= 1000
-                    except (TypeError, ValueError, OverflowError):
-                        stamp = None
-                    return {
-                        "confirmed": True, "timeframe": timeframe, "direction": direction,
-                        "lookback_closed_candles": lookback_bars,
-                        "color_transition": transition,
-                        "zero_line_side": "below_zero" if side == "long" else "above_zero",
-                        "trigger_candle_time_ms": stamp,
-                        "trigger_candle_close_time_ms": (
-                            stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
-                            if stamp is not None else None
-                        ),
-                        "histogram_previous": previous, "histogram": current, "score": 1,
-                        "checks": {
-                            "ordered_light_to_dark_pair_in_lookback": True,
-                            "latest_closed_bar_is_dark": True,
-                            "latest_closed_bar_correct_zero_line_side": True,
-                        },
-                        "reason": "lookback_color_transition_with_latest_dark_bar_confirmed",
-                    }
+        if not latest_is_dark:
+            return {
+                **empty,
+                "histogram_previous": latest_previous, "histogram": latest,
+                "checks": {
+                    "latest_closed_bar_is_dark": False,
+                    "latest_closed_bar_correct_zero_line_side": bool(
+                        latest < 0 if side == "long" else latest > 0
+                    ),
+                },
+                "reason": "latest_closed_bar_is_not_dark_in_signal_direction",
+            }
+
+        candle_index = offset + len(histogram) - 1
+        raw_time = candles[candle_index].get("time")
+        try:
+            stamp = int(float(raw_time))
+            if stamp < 10_000_000_000:
+                stamp *= 1000
+        except (TypeError, ValueError, OverflowError):
+            stamp = None
         return {
-            **empty,
-            "histogram_previous": latest_previous, "histogram": latest,
+            "confirmed": True, "timeframe": timeframe, "direction": direction,
+            "lookback_closed_candles": lookback_bars,
+            "color_transition": "latest_dark_red_bar" if side == "long" else "latest_dark_green_bar",
+            "zero_line_side": "below_zero" if side == "long" else "above_zero",
+            "trigger_candle_time_ms": stamp,
+            "trigger_candle_close_time_ms": (
+                stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+                if stamp is not None else None
+            ),
+            "histogram_previous": latest_previous, "histogram": latest, "score": 1,
             "checks": {
-                "ordered_light_to_dark_pair_in_lookback": False,
-                "latest_closed_bar_is_dark": bool(latest_is_dark),
+                "latest_closed_bar_is_dark": True,
+                "latest_closed_bar_correct_zero_line_side": True,
+                "ordered_light_to_dark_pair_required": False,
             },
-            "reason": "required_color_transition_or_latest_dark_bar_not_found_in_last_five_closed_candles",
+            "reason": "latest_closed_dark_bar_confirmed_independently",
         }
 
     first_current = max(2, len(histogram) - max(1, int(lookback_bars)))
