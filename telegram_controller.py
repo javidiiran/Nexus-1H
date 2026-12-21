@@ -340,15 +340,13 @@ def send_top20_candidates() -> None:
     btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate_open = bool(gate.get("active"))
-    direction_window = gate.get("direction_window") or document.get("btc_direction_window") or {}
-    if not gate_open or not _btc_direction_window_open(
-        direction_window, permitted_direction, btc_hourly_direction
-    ):
+    # The list remains available throughout a confirmed BTC 1H directional
+    # regime. The three-hour window is reserved exclusively for final signals.
+    if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_hourly_direction != permitted_direction:
         send_report(
             "📊 NEXUS FUTURES | لیست ارزها\n"
-            "پنجرهٔ سه‌ساعتهٔ پس از تغییر جهت BTC بسته یا منقضی شده است؛ "
-            "در این وضعیت هیچ فهرست فعالی نمایش داده نمی‌شود. "
-            "فهرست فقط تا سه ساعت پس از گزارش تغییر جهت صعودی/نزولی و فقط در همان جهت مجاز است."
+            "روند یک‌ساعته BTC خنثی، نامشخص یا فاقد داده معتبر است؛ "
+            "تا زمان تشکیل روند صعودی یا نزولی مشخص، فهرست فعال نمایش داده نمی‌شود."
         )
         return
     if (
@@ -514,14 +512,16 @@ def send_entry_points_report() -> None:
     btc_profile = ((btc_for_window.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_tf_fallback = (btc_for_window.get("timeframes") or {}).get("1h") or {}
     current_btc_direction = btc_profile.get("direction") or btc_tf_fallback.get("direction")
-    direction_window = gate.get("direction_window") or status.get("btc_direction_window") or {}
-    if not gate.get("active") or not _btc_direction_window_open(
-        direction_window, gate.get("direction"), current_btc_direction
-    ):
+    # Provisional entry plans remain visible while BTC 1H is directional;
+    # only final signal issuance is subject to the three-hour window.
+    permitted_direction = gate.get("direction")
+    if (not gate.get("active")
+            or permitted_direction not in ("bullish", "bearish")
+            or current_btc_direction != permitted_direction):
         send_report(
             "🎯 NEXUS FUTURES | نقطه ورود ارزها\n"
-            "پنجرهٔ سه‌ساعتهٔ پس از تغییر جهت BTC بسته یا منقضی شده است؛ "
-            "هیچ برنامهٔ ورود یا سیگنال جدیدی در خارج از این پنجره مجاز نیست."
+            "روند یک‌ساعته BTC خنثی، نامشخص یا فاقد داده معتبر است؛ "
+            "محاسبه و نمایش برنامه‌های ورود تا تشکیل روند مشخص متوقف است."
         )
         return
     age_seconds = float("inf")
