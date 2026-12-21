@@ -1,8 +1,8 @@
 """Auxiliary BTC 1H/4H market-regime classifier for reports and context.
 
-Uses closed OHLCV candles only. Engine 2's market permission comes from BTC's 1H direction only; lifecycle
-stage is informational. Each candidate asset's 1H direction must be confirmed
-by that asset's own 4H direction.
+Uses closed OHLCV candles only. BTC's 1H direction sets the allowed side; the lifecycle
+stage opens a separate three-hour admission window on direction flips or entry into
+the early stage. Each candidate asset's 1H direction must be confirmed by its own 4H direction.
 """
 from __future__ import annotations
 
