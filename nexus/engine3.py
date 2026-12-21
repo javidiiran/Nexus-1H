@@ -705,7 +705,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     result: dict[str, Any] = {
         "symbol": candidate.get("symbol", "unknown"), "direction": direction, "side": side,
         "status": "no_setup", "entry_basis": "preserved_existing_setup_formula",
-        "trigger": "15m_momentum_or_smc_trigger",
+        "trigger": "15m_macd_histogram_color_transition",
     }
     if side is None:
         result["reason"] = "Engine 2 did not provide a directional candidate."
@@ -873,9 +873,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "1m_macd_alignment": macd1, "1m_trend_alignment": macd1,
         "entry_setup_confirmed": False,
         "five_minute_trend_confirmed": bool(align5["confirmed"]),
-        "five_minute_volume_confirmed": bool(align5["checks"].get("volume_participation")),
+        "five_minute_volume_confirmed": bool((align5.get("checks") or {}).get("volume_participation")),
         "volume_confirmation_floor": trigger15.get("volume_confirmation_floor", 0.65),
-        "entry_confluence_score": trigger15["score"] + align5["score"],
+        "entry_confluence_score": int(trigger15.get("score") or 0) + int(align5.get("score") or 0),
         "entry_confluence_checks": {"15m": trigger15["checks"], "5m": align5["checks"],
                                     "1m_macd": macd1["confirmed"]},
         "swing_low_15m": min(float(x["low"]) for x in m15[-20:]),
