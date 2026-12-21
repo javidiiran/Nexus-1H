@@ -852,11 +852,15 @@ def activate_closed_signal_window() -> dict[str, Any]:
     }
     activated_at = datetime.now(timezone.utc)
     expires_at = activated_at + timedelta(hours=2)
+    engine2_snapshot = github_read_json("data/engine2_candidates.json")
+    btc_window = engine2_snapshot.get("btc_direction_window") or {}
     document = {
         "schema_version": "nexus.engine3.signal_window_override.v1",
         "activated_at": activated_at.isoformat(),
         "expires_at": expires_at.isoformat(),
         "duration_seconds": 7200,
+        "activation_btc_direction": str(engine2_snapshot.get("btc_hourly_direction") or "").strip().lower() or None,
+        "activation_window_started_at": btc_window.get("started_at"),
         "reason": "telegram_manual_closed_window_button",
     }
     for attempt in range(6):
