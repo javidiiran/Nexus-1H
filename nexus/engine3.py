@@ -138,10 +138,9 @@ def _macd_color_transition_filter(
 ) -> dict[str, Any]:
     """Detect the ordered MACD histogram color transition on closed candles.
 
-    When require_latest_dark is enabled (15M only), the light -> dark pair may
-    occur anywhere in the lookback window, but the newest closed bar must also
-    remain dark and on the correct side of zero. Other timeframes retain the
-    original adjacent latest-transition behavior.
+    On every entry timeframe (15M, 5M and 1M), the light -> dark pair may
+    occur anywhere in the last five closed candles, but the newest closed bar
+    must also remain dark and on the correct side of zero.
     """
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
     empty = {
@@ -906,8 +905,12 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     trigger15 = _macd_color_transition_filter(
         m15, direction, "15m", lookback_bars=5, require_latest_dark=True
     )
-    align5 = _macd_color_transition_filter(m5, direction, "5m", lookback_bars=5)
-    macd1 = _macd_color_transition_filter(m1, direction, "1m", lookback_bars=5)
+    align5 = _macd_color_transition_filter(
+        m5, direction, "5m", lookback_bars=5, require_latest_dark=True
+    )
+    macd1 = _macd_color_transition_filter(
+        m1, direction, "1m", lookback_bars=5, require_latest_dark=True
+    )
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
         "entry_zone": planned_zone, "planned_entry_zone": planned_zone,
@@ -1462,7 +1465,7 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "Engine2 requires asset 1H and 4H direction alignment; Engine3 revalidates the live 1H direction before signal issuance",
-                "reversal_confirmation": "strict_ordered_MACD_histogram_color_transition: 15M light_red_to_dark_red_below_zero_for_BUY_or_light_green_to_dark_green_above_zero_for_SELL; then_same_5M_transition_within_last_5_closed_candles; then_same_1M_transition_within_last_5_closed_candles; stages_latched_without_rechecking_prior_filters; 90_minute_deadline_from_15M_pass",
+                "reversal_confirmation": "strict_ordered_MACD_histogram_color_transition: 15M light_red_to_dark_red_below_zero_for_BUY_or_light_green_to_dark_green_above_zero_for_SELL; then_same_5M_transition_within_last_5_closed_candles_with_latest_dark_bar; then_same_1M_transition_within_last_5_closed_candles_with_latest_dark_bar; each_stage_requires_latest_dark_bar; 90_minute_deadline_from_15M_pass",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_color_transition", "5m_MACD_color_transition", "1m_MACD_color_transition"],
                 "entry_confluence_minimum": "asset 1H and 4H trends aligned at Engine 2 admission; 15M directional trigger in last seven closed candles; 5M directional trigger in last seven closed candles; 1M EMA9 directional trend alignment only; volume is a modest 0.65x floor on the 15M trigger",
