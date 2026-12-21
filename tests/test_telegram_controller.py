@@ -23,11 +23,13 @@ class TelegramControllerTests(unittest.TestCase):
                     "selected_count": 1}
         context = {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bullish"}}}},
                    "assets": {}}
-        with patch("telegram_controller.github_read_json", return_value=document), \\
-             patch("telegram_controller._load_matching_engine1_context", return_value=context), \\
-             patch("telegram_controller._load_engine1_snapshot", return_value={"generated_at": document["generated_at"]}), \\
-             patch("telegram_controller.send_report") as send, \\
-             patch("telegram_controller.send_asset_chart_photos") as charts:
+        with (
+            patch("telegram_controller.github_read_json", return_value=document),
+            patch("telegram_controller._load_matching_engine1_context", return_value=context),
+            patch("telegram_controller._load_engine1_snapshot", return_value={"generated_at": document["generated_at"]}),
+            patch("telegram_controller.send_report") as send,
+            patch("telegram_controller.send_asset_chart_photos") as charts,
+        ):
             send_top20_candidates()
         self.assertIn("منقضی", send.call_args.args[0])
         charts.assert_not_called()
@@ -42,8 +44,10 @@ class TelegramControllerTests(unittest.TestCase):
                   "btc_gate": {"active": True, "direction": "bearish", "direction_window": expired},
                   "market_context": {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bearish"}}}}},
                   "plans": [{"symbol": "PF_OLDUSD", "direction": "bearish"}], "candidate_count": 1}
-        with patch("telegram_controller.github_read_json", return_value=status), \\
-             patch("telegram_controller.send_report") as send:
+        with (
+            patch("telegram_controller.github_read_json", return_value=status),
+            patch("telegram_controller.send_report") as send,
+        ):
             send_entry_points_report()
         self.assertIn("منقضی", send.call_args.args[0])
         self.assertNotIn("PF_OLDUSD", send.call_args.args[0])
