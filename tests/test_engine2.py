@@ -164,7 +164,8 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertFalse(late["eligible"])
         self.assertEqual(late["state"], "outside_allowed_level_box")
         self.assertFalse(correcting["eligible"])
-        self.assertEqual(correcting["state"], "counter_correction")
+        self.assertEqual(correcting["state"], "outside_allowed_level_box")
+        self.assertEqual(correcting["reason"], "price_outside_1h_level_zone")
         self.assertFalse(wrong_side["eligible"])
 
     def test_asset_requires_own_1h_and_4h_trends_to_match_btc_1h_permission(self):
