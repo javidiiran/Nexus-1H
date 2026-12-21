@@ -40,6 +40,48 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_manual_two_hour_override_bypasses_expired_window_only_until_expiry(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        window = {"btc_direction_signal_window": {
+            "direction": "bullish", "started_at": "2026-12-21T06:00:00+00:00",
+            "expires_at": "2026-12-21T11:00:00+00:00",
+        }}
+        override = {"activated_at": "2026-12-21T11:30:00+00:00",
+                    "expires_at": "2026-12-21T13:30:00+00:00"}
+        active = runner._btc_signal_window_gate(window, override, "bullish", now)
+        self.assertTrue(active["active"])
+        self.assertTrue(active["manual_override"])
+        expired = runner._btc_signal_window_gate(
+            window, override, "bullish", now + timedelta(hours=2)
+        )
+        self.assertFalse(expired["active"])
+
+    def test_new_btc_trend_during_override_keeps_normal_five_hour_window(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        window = {"btc_direction_signal_window": {
+            "direction": "bearish", "started_at": "2026-12-21T11:45:00+00:00",
+            "expires_at": "2026-12-21T16:45:00+00:00",
+        }}
+        override = {"activated_at": "2026-12-21T11:00:00+00:00",
+                    "expires_at": "2026-12-21T13:00:00+00:00"}
+        active = runner._btc_signal_window_gate(
+            window, override, "bearish", now + timedelta(hours=2)
+        )
+        self.assertTrue(active["active"])
+        self.assertNotIn("manual_override", active)
+        self.assertEqual(active["reason"], "five_hour_direction_window_open")
+
+    def test_manual_override_never_bypasses_btc_direction_mismatch(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        window = {"btc_direction_signal_window": {
+            "direction": "bearish", "started_at": "2026-12-21T06:00:00+00:00",
+            "expires_at": "2026-12-21T11:00:00+00:00",
+        }}
+        override = {"activated_at": "2026-12-21T11:30:00+00:00",
+                    "expires_at": "2026-12-21T13:30:00+00:00"}
+        result = runner._btc_signal_window_gate(window, override, "bullish", now)
+        self.assertFalse(result["active"])
+
     def setUp(self):
         def active_test_window(state, now=None):
             state = state or {}
