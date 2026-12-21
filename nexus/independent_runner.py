@@ -1504,7 +1504,22 @@ def _final_signal_geometry(
         candidate_stop = float(raw_stop)
         if candidate_stop < entry if side == "long" else candidate_stop > entry:
             stop = candidate_stop
+    # Re-anchor the protective stop to the original 15M swing structure when
+    # the provisional stop has been crossed by price before final confirmation.
+    if stop is None:
+        swing_key = "swing_low_15m" if side == "long" else "swing_high_15m"
+        swing = plan.get(swing_key)
+        buffer = plan.get("stop_atr_buffer_15m")
+        if (isinstance(swing, (int, float)) and not isinstance(swing, bool)
+                and isfinite(float(swing)) and float(swing) > 0
+                and isinstance(buffer, (int, float)) and not isinstance(buffer, bool)
+                and isfinite(float(buffer)) and float(buffer) >= 0):
+            candidate_stop = float(swing) - float(buffer) if side == "long" else float(swing) + float(buffer)
+            if candidate_stop > 0 and (candidate_stop < entry if side == "long" else candidate_stop > entry):
+                stop = candidate_stop
 
+    # Keep only original intact 1H structural targets that remain ahead of
+    # the actual live entry. Never fall back to stale targets behind market.
     raw_targets = plan.get("targets") or {}
     valid_values = []
     for value in raw_targets.values():
@@ -2462,10 +2477,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "risk_pct_price": geometry.get("risk_pct_price"),
             "margin_loss_pct_at_recommended_leverage": geometry.get("margin_loss_pct_at_recommended_leverage"),
         })
-        if geometry.get("valid"):
-            plan["targets"] = geometry.get("targets") or plan.get("targets") or {}
-        else:
-            plan["entry_geometry_note"] = geometry.get("reason") or "هندسه ورود صرفاً جهت اطلاع محاسبه نشد."
+        # Publish only levels that remain valid relative to the live entry.
+        # Missing SL/TP is diagnostic and must not veto an otherwise valid signal.
+        plan["entry"] = live_price
+        plan["live_entry_price"] = live_price
+        plan["stop_loss"] = geometry.get("stop_loss")
+        plan["targets"] = geometry.get("targets") or {}
+        if not geometry.get("valid"):
+            plan["entry_geometry_note"] = geometry.get("reason") or "سطوح ساختاری معتبر نسبت به قیمت لحظه صدور کامل نبودند."
         plan["status"] = "setup_ready"
         plan["signal_gate_status"] = "three_technical_confirmations_and_btc_1h_alignment"
         plan["plan_status"] = "three_technical_confirmations_and_btc_1h_alignment"
@@ -2525,8 +2544,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "swing_reference_type": plan.get("swing_reference_type"),
             "current_reference_price": plan.get("current_reference_price"),
             "distance_to_entry_pct": plan.get("distance_to_entry_pct"),
-            "stop_loss": geometry.get("stop_loss") or plan.get("stop_loss"),
-            "targets": geometry.get("targets") or plan.get("targets") or {},
+            "stop_loss": geometry.get("stop_loss"),
+            "targets": geometry.get("targets") or {},
             "risk_distance": geometry.get("risk_distance"),
             "risk_pct_price": geometry.get("risk_pct_price"),
             "risk_reward": geometry.get("risk_reward") or {},
