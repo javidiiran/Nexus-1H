@@ -157,6 +157,10 @@ def _btc_direction_window_status(
     direction = str(record.get("direction") or "").strip().lower()
     started = parse_time(record.get("started_at"))
     expires = parse_time(record.get("expires_at"))
+    if started is not None:
+        configured_expiry = started + timedelta(seconds=BTC_DIRECTION_WINDOW_SECONDS)
+        if expires is None or expires < configured_expiry:
+            expires = configured_expiry
     if started is None or expires is None or direction not in ("bullish", "bearish"):
         return {
             "active": False, "direction": direction or None,
