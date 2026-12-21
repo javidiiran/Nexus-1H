@@ -341,7 +341,7 @@ def send_top20_candidates() -> None:
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate_open = bool(gate.get("active"))
     # The list remains available throughout a confirmed BTC 1H directional
-    # regime. The three-hour window is reserved exclusively for final signals.
+    # regime. The five-hour window is reserved exclusively for final signals.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_hourly_direction != permitted_direction:
         send_report(
             "📊 NEXUS FUTURES | لیست ارزها\n"
@@ -513,7 +513,7 @@ def send_entry_points_report() -> None:
     btc_tf_fallback = (btc_for_window.get("timeframes") or {}).get("1h") or {}
     current_btc_direction = btc_profile.get("direction") or btc_tf_fallback.get("direction")
     # Provisional entry plans remain visible while BTC 1H is directional;
-    # only final signal issuance is subject to the three-hour window.
+    # only final signal issuance is subject to the five-hour window.
     permitted_direction = gate.get("direction")
     if (not gate.get("active")
             or permitted_direction not in ("bullish", "bearish")
