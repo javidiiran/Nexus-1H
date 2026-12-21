@@ -202,7 +202,7 @@ def _btc_signal_window_gate(
     lifecycle_started = parse_time(lifecycle.get("started_at"))
     baseline_started = parse_time(record.get("activation_window_started_at"))
     current_direction = str(
-        lifecycle.get("direction") or (window_state or {}).get("btc_hourly_direction") or ""
+        (window_state or {}).get("btc_hourly_direction") or lifecycle.get("direction") or ""
     ).strip().lower()
     baseline_direction = str(record.get("activation_btc_direction") or "").strip().lower()
     window_changed = (
