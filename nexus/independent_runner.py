@@ -44,7 +44,7 @@ SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60
 INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
-MAX_ACTIVE_CANDIDATES = 20
+MAX_ACTIVE_CANDIDATES = 10
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -1185,6 +1185,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     for old in previous_active:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
+        if key not in current_keys:
+            continue
         if cid and cid in resolved_ids:
             resolution = resolved.get(cid) or {}
             if (
@@ -1356,7 +1358,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             },
         },
         "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
-        # The button and Engine 3 must consume the exact same final twenty-asset handoff.
+        # The button and Engine 3 must consume the exact same final ten-asset handoff.
         "selected_top_20": active[:MAX_ACTIVE_CANDIDATES],
         "selected_count": len(active[:MAX_ACTIVE_CANDIDATES]),
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
@@ -1370,7 +1372,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         },
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC 1H direction only (lifecycle stage is informational); asset 1H and 4H directions must both match BTC 1H, live price must be inside the asset's own 1H support/resistance box, and the directional 1H fatigue guard must not block. Closed 1H turn evidence is a ranking feature; daily/1H ADX-ER, aligned 24h change and zone quality rank eligible assets. Incumbents are revalidated on every fresh Engine 1 snapshot for current asset 1H/4H direction, fatigue and price inside the immutable admission-time 1H box. Engine 3 requires 15M and 5M triggers in their last seven closed candles, 1M directional alignment, and a fresh matching BTC 1H direction.",
+        "policy": "New selection is owned by Engine 2: BTC 1H direction only (lifecycle stage is informational); asset 1H and 4H directions must both match BTC 1H, live price must be inside the asset's own 1H support/resistance box, and the directional 1H fatigue guard must not block. Closed 1H turn evidence is a ranking feature; daily/1H ADX-ER, aligned 24h change and zone quality rank eligible assets. Incumbents are revalidated on every fresh Engine 1 snapshot for current asset 1H/4H direction, fatigue and price inside the immutable admission-time 1H box. Engine 3 requires a sequential MACD histogram color transition: 15M, then 5M, then 1M; BUY stays below zero with light-red to dark-red, SELL stays above zero with light-green to dark-green. Each transition must occur within the last five closed candles, and the 90-minute deadline starts when 15M passes.",
     }
     # Engine 2 silently publishes the current list for Engine 3 and for
     # on-demand Telegram button reads. Never push cycle/list reports to Telegram.
@@ -2082,6 +2084,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trigger15 = plan.get("15m_trigger") or {}
         trigger5 = plan.get("5m_alignment") or {}
         trigger1 = plan.get("1m_macd_alignment") or {}
+        window.pop("pending_15m_trigger", None)  # discard legacy pre-MACD trigger latch
         sequence = dict(window.get("macd_sequence") or {})
         stage = str(sequence.get("stage") or "waiting_15m")
         now = utc_now()
@@ -2508,7 +2511,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
         elif plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed" and plan.get("status") == "setup_ready":
             signal_gate_status = "live_market_entry_checking_btc"
-            signal_gate_reason = "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و روند یک‌دقیقه کامل است؛ قیمت زنده برای ورود بررسی می‌شود."
+            signal_gate_reason = "زنجیره تغییر رنگ MACD در ۱۵M، سپس ۵M و سپس ۱M کامل شده است؛ قیمت زنده برای ورود بررسی می‌شود."
         elif plan.get("status") == "setup_ready" and not live_inside_zone:
             signal_gate_status = "waiting_for_live_entry_zone"
             signal_gate_reason = "محرک قبلی تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
