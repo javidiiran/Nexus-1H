@@ -528,8 +528,7 @@ class EngineThreeTests(unittest.TestCase):
             patch("nexus.engine3._limit_entry_zone", return_value=None),
             patch("nexus.engine3._hourly_swing_levels", return_value=(None, {})),
             patch("nexus.engine3._directional_momentum_state", return_value=confirmed),
-            patch("nexus.engine3._15m_trigger_confirmation", return_value=confirmed),
-            patch("nexus.engine3._five_minute_alignment", return_value=confirmed),
+            patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5: {"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000}),
             patch("nexus.engine3._timeframe_support", return_value={
                 "score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
                                        "dmi_adx_direction": False},
@@ -650,6 +649,33 @@ class EngineThreeTests(unittest.TestCase):
         self.assertFalse(plan["5m_alignment"]["confirmed"])
         self.assertFalse(plan["1m_macd_alignment"]["confirmed"])
 
+
+
+    def test_bullish_macd_transition_requires_below_zero_light_red_to_dark_red(self):
+        candles = [candle(self.now - (40-i)*900000, 100.0) for i in range(40)]
+        histogram = [-3.0] * 35 + [-3.0, -3.0, -2.0, -2.5, -2.7]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(candles, "bullish", "15m", 5)
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["zero_line_side"], "below_zero")
+        self.assertEqual(result["color_transition"], "light_red_to_dark_red")
+
+    def test_bearish_macd_transition_requires_above_zero_light_green_to_dark_green(self):
+        candles = [candle(self.now - (40-i)*300000, 100.0) for i in range(40)]
+        histogram = [3.0] * 35 + [3.0, 3.0, 2.0, 2.5, 2.7]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(candles, "bearish", "5m", 5)
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["zero_line_side"], "above_zero")
+        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+
+    def test_macd_transition_rejects_wrong_zero_line_side_and_reverse_color(self):
+        candles = [candle(self.now - (40-i)*60000, 100.0) for i in range(40)]
+        with patch("nexus.engine3._macd_histogram_series", return_value=[3.0] * 40):
+            self.assertFalse(_macd_color_transition_filter(candles, "bullish", "1m", 5)["confirmed"])
+        reverse_color = [-3.0] * 37 + [-2.0, -2.5, -2.7]
+        with patch("nexus.engine3._macd_histogram_series", return_value=reverse_color):
+            self.assertFalse(_macd_color_transition_filter(candles, "bullish", "1m", 5)["confirmed"])
 
 if __name__ == "__main__":
     unittest.main()
