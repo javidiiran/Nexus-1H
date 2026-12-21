@@ -10,7 +10,7 @@ from main import build_engine1_report
 
 
 class TelegramControllerTests(unittest.TestCase):
-    def test_list_button_hides_cached_candidates_after_btc_three_hour_window_expires(self):
+    def test_list_button_keeps_cached_candidates_after_btc_three_hour_window_expires(self):
         expired = {
             "direction": "bullish",
             "started_at": (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),
@@ -31,10 +31,11 @@ class TelegramControllerTests(unittest.TestCase):
             patch("telegram_controller.send_asset_chart_photos") as charts,
         ):
             send_top20_candidates()
-        self.assertIn("منقضی", send.call_args.args[0])
-        charts.assert_not_called()
+        self.assertIn("PF_OLDUSD", send.call_args.args[0])
+        self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
+        charts.assert_called_once()
 
-    def test_entry_button_hides_cached_plans_after_btc_three_hour_window_expires(self):
+    def test_entry_button_keeps_cached_plans_after_btc_three_hour_window_expires(self):
         expired = {
             "direction": "bearish",
             "started_at": (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat(),
@@ -47,10 +48,12 @@ class TelegramControllerTests(unittest.TestCase):
         with (
             patch("telegram_controller.github_read_json", return_value=status),
             patch("telegram_controller.send_report") as send,
+            patch("main.build_entry_report", return_value="ENTRY REPORT") as build_report,
         ):
             send_entry_points_report()
-        self.assertIn("منقضی", send.call_args.args[0])
-        self.assertNotIn("PF_OLDUSD", send.call_args.args[0])
+        build_report.assert_called_once()
+        self.assertIn("ENTRY REPORT", send.call_args.args[0])
+        self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
 
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
@@ -354,7 +357,8 @@ class TelegramControllerTests(unittest.TestCase):
                 },
             },
             "market_context": {
-                "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"}},
+                "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"},
+                        "regime_analysis": {"timeframes": {"1h": {"direction": "bullish"}}}},
                 "assets": {"PF_XAUTUSD": {"daily_trend": {"direction": "bearish", "trend_stage": "persistent"}}},
             },
             "plans": plans,
