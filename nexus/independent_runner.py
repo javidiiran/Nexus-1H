@@ -144,6 +144,15 @@ def parse_time(value: str | None) -> datetime | None:
     except (TypeError, ValueError):
         return None
 
+
+def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
+    try:
+        value = int(float((trigger or {}).get("trigger_candle_time_ms")))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value * 1000 if value < 10_000_000_000 else value
+
+
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
     if not isinstance(asset, dict) or asset.get("data_status") != "ok":
@@ -2054,84 +2063,116 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         )
         return
 
-    current_state_document = {
-        "schema_version": "nexus.engine3.state.v1",
-        "updated_at": utc_now().isoformat(),
-        "resolved_candidates": resolved,
-        "candidate_windows": candidate_windows,
-    }
-    _save_engine3_state_if_changed(
-        current_state_document, previous_state_document, token, repository,
-        "Persist current NEXUS Engine 3 watchlist",
-    )
-
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
-    # Engine 3 confirmations are evaluated independently on every cycle:
-    # 15M trigger in the last seven closed candles, 5M trigger in the last
-    # seven closed candles, and 1M directional trend alignment only.
+    # Ordered MACD filter chain: 15M -> 5M -> 1M. Each pass is latched.
+    # The 90-minute deadline begins when the 15M filter first passes.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid:
             continue
-        # Discard the obsolete one-hour trigger latch; the rolling seven-bar
-        # checks are authoritative on every Engine 3 cycle.
         window = candidate_windows.get(cid) or {}
-        window.pop("pending_15m_trigger", None)
-        window.pop("15m_trigger_latched", None)
         if plan.get("status") == "invalidated":
             continue
-        trigger15 = plan.get("15m_trigger") or {};
+        trigger15 = plan.get("15m_trigger") or {}
         trigger5 = plan.get("5m_alignment") or {}
-        trend1 = plan.get("1m_macd_alignment") or {}
-        plan["entry_setup_confirmed"] = bool(
-            trigger15.get("confirmed") and trigger5.get("confirmed")
-            and trend1.get("confirmed")
+        trigger1 = plan.get("1m_macd_alignment") or {}
+        sequence = dict(window.get("macd_sequence") or {})
+        stage = str(sequence.get("stage") or "waiting_15m")
+        now = utc_now()
+        started_at = parse_time(sequence.get("started_at"))
+        if stage in ("waiting_5m", "waiting_1m") and started_at is not None:
+            elapsed = (now - started_at).total_seconds()
+            if elapsed >= 5400:
+                sequence.update({"stage": "expired", "expired_at": now.isoformat(),
+                                 "elapsed_seconds": int(elapsed),
+                                 "reason": "90_minute_sequence_deadline_exceeded"})
+                window["macd_sequence"] = sequence
+                plan["macd_sequence"] = sequence
+                plan.update({"status": "invalidated", "signal_gate_status": "macd_sequence_expired",
+                             "plan_status": "macd_sequence_expired", "entry_setup_confirmed": False,
+                             "reason": "مهلت ۹۰ دقیقه‌ای از عبور فیلتر ۱۵ دقیقه گذشت و زنجیره MACD تا فیلتر یک‌دقیقه کامل نشد؛ نامزد و سیگنال باطل شد."})
+                continue
+
+        event15_ms = _trigger_event_time_ms(trigger15)
+        event5_ms = _trigger_event_time_ms(trigger5)
+        event1_ms = _trigger_event_time_ms(trigger1)
+        if stage == "waiting_15m" and trigger15.get("confirmed") and event15_ms is not None:
+            sequence = {
+                "stage": "waiting_5m", "started_at": now.isoformat(),
+                "started_at_ms": int(now.timestamp() * 1000),
+                "15m_passed_at": now.isoformat(), "15m_event_candle_time_ms": event15_ms,
+                "deadline_at": (now + __import__("datetime").timedelta(minutes=90)).isoformat(),
+                "deadline_seconds": 5400, "policy": "latched_15m_then_5m_then_1m_no_backtracking",
+            }
+            stage = "waiting_5m"
+        if stage == "waiting_5m" and trigger5.get("confirmed") and event5_ms is not None:
+            first_ms = sequence.get("15m_event_candle_time_ms")
+            if isinstance(first_ms, (int, float)) and event5_ms > int(first_ms):
+                sequence.update({"stage": "waiting_1m", "5m_passed_at": now.isoformat(),
+                                 "5m_event_candle_time_ms": event5_ms})
+                stage = "waiting_1m"
+        if stage == "waiting_1m" and trigger1.get("confirmed") and event1_ms is not None:
+            second_ms = sequence.get("5m_event_candle_time_ms")
+            if isinstance(second_ms, (int, float)) and event1_ms > int(second_ms):
+                sequence.update({"stage": "complete", "1m_passed_at": now.isoformat(),
+                                 "1m_event_candle_time_ms": event1_ms, "completed_at": now.isoformat()})
+                stage = "complete"
+
+        trigger15["confirmed"] = stage in ("waiting_5m", "waiting_1m", "complete")
+        trigger5["confirmed"] = stage in ("waiting_1m", "complete")
+        trigger1["confirmed"] = stage == "complete"
+        plan["15m_trigger"], plan["5m_alignment"] = trigger15, trigger5
+        plan["1m_macd_alignment"] = trigger1
+        plan["1m_trend_alignment"] = trigger1
+        plan["macd_sequence"] = sequence
+        plan["macd_sequence_stage"] = stage
+        plan["macd_sequence_deadline_at"] = sequence.get("deadline_at")
+        sequence_started = parse_time(sequence.get("started_at"))
+        plan["macd_sequence_remaining_seconds"] = (
+            max(0, int(5400 - (now - sequence_started).total_seconds()))
+            if sequence_started is not None and stage != "complete"
+            else 0 if stage == "complete" else None
         )
         plan["trigger_window_policy"] = {
-            "15m_lookback_closed_candles": 7,
-            "5m_lookback_closed_candles": 7,
-            "1m_filter": "directional_trend_alignment_only",
+            "15m_filter": "BUY: MACD histogram below zero, light red to dark red; SELL: above zero, light green to dark green",
+            "5m_filter": "same direction-specific transition in last five closed candles, only after 15m pass",
+            "1m_filter": "same direction-specific transition in last five closed candles, only after 5m pass",
+            "sequence": ["15m", "5m", "1m"], "no_backtracking": True,
+            "deadline_seconds_from_15m_pass": 5400,
         }
+        plan["entry_setup_confirmed"] = stage == "complete"
         if plan.get("asset_1h_trend_aligned") is False:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-                "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید مجدد روند، ورود متوقف است.",
-            })
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+                         "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید هم‌جهتی، صدور سیگنال متوقف است."})
         elif plan.get("asset_4h_trend_aligned") is False:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-                "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ تأیید ورود متوقف است.",
-            })
-        elif not trigger15.get("confirmed"):
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_15m_trigger",
-                "reason": "در انتظار وقوع تریگر ۱۵ دقیقه همراه با حرکت بعد از تریگر در جهت سیگنال، در هفت کندل بسته‌شده اخیر.",
-            })
-        elif not trigger5.get("confirmed"):
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_5m_trigger",
-                "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار وقوع ترکیب تریگر ۵ دقیقه و حرکت هم‌جهت در هفت کندل بسته‌شده اخیر.",
-            })
-        elif not trend1.get("confirmed"):
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_1m_trend_alignment",
-                "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
-            })
-        else:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_final_btc_gate",
-                "plan_status": "technical_conditions_confirmed_waiting_btc_direction",
-                "entry_setup_confirmed": True,
-                "reason": "تریگرهای ۱۵ و ۵ دقیقه و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ فقط کنترل نهایی جهت BTC باقی است.",
-            })
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+                         "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ تأیید ورود متوقف است."})
+        elif stage == "waiting_15m":
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
+                         "reason": "در انتظار تغییر رنگ میله‌های MACD در ۱۵ دقیقه با شرط خط صفر و ترتیب رنگ مخصوص جهت سیگنال."})
+        elif stage == "waiting_5m":
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_color_transition",
+                         "reason": "فیلتر ۱۵ دقیقه پاس و قفل شده است؛ فقط تغییر رنگ MACD در پنج کندل بسته‌شده اخیر ۵ دقیقه بررسی می‌شود."})
+        elif stage == "waiting_1m":
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_color_transition",
+                         "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس و قفل شده‌اند؛ فقط تغییر رنگ MACD در پنج کندل بسته‌شده اخیر یک‌دقیقه بررسی می‌شود."})
+        elif stage == "complete":
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
+                         "plan_status": "ordered_macd_sequence_complete_waiting_btc",
+                         "entry_setup_confirmed": True,
+                         "reason": "زنجیره ترتیبی MACD در ۱۵، ۵ و ۱ دقیقه کامل شده است؛ کنترل نهایی جهت یک‌ساعته BTC باقی است."})
+        window["macd_sequence"] = sequence
+
+    current_state_document = {
+        "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
+        "resolved_candidates": resolved, "candidate_windows": candidate_windows,
+    }
+    _save_engine3_state_if_changed(
+        current_state_document, previous_state_document, token, repository,
+        "Persist ordered NEXUS Engine 3 MACD sequence state",
+    )
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
     new_events = []
@@ -2339,6 +2380,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "15m_trigger": plan.get("15m_trigger"),
             "5m_alignment": plan.get("5m_alignment"),
             "1m_macd_alignment": plan.get("1m_macd_alignment"),
+            "macd_sequence": plan.get("macd_sequence"),
             "swing_reference": plan.get("swing_reference"),
             "swing_reference_type": plan.get("swing_reference_type"),
             "current_reference_price": plan.get("current_reference_price"),
