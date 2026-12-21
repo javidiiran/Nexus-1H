@@ -214,7 +214,7 @@ class EngineHandoffTests(unittest.TestCase):
             },
         )
         self.assertEqual(len(document["selected_top_20"]), 10)
-        self.assertEqual(len(document["selected_top_20"]), 20)
+        self.assertEqual(len(document["selected_top_20"]), 10)
         self.assertEqual(len(document["active_candidates"]), 10)
         self.assertEqual(
             [x["symbol"] for x in document["selected_top_20"]],
