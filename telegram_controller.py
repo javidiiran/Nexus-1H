@@ -6,7 +6,7 @@ import json
 from io import BytesIO
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Any
 
@@ -851,7 +851,7 @@ def activate_closed_signal_window() -> dict[str, Any]:
         "X-GitHub-Api-Version": "2022-11-28",
     }
     activated_at = datetime.now(timezone.utc)
-    expires_at = activated_at + __import__("datetime").timedelta(hours=2)
+    expires_at = activated_at + timedelta(hours=2)
     document = {
         "schema_version": "nexus.engine3.signal_window_override.v1",
         "activated_at": activated_at.isoformat(),
