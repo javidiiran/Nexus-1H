@@ -535,7 +535,7 @@ def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
 
 def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, Any],
                                       token: str, repository: str) -> bool:
-    """Report only the existing Engine 1 BTC direction/stage outputs; never gates scanning."""
+    """Report BTC direction/stage transitions and open the three-hour admission window on a new trend start."""
     btc = context.get("btc") or {}
     profile = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if profile.get("status") != "ok":
@@ -1082,8 +1082,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        # Apply the BTC 1H direction/data-validity gate before optional Futures
-        # fallback requests. Lifecycle stage is informational only.
+        # Apply BTC 1H direction/data validity before optional Futures fallback.
+        # The separate lifecycle window below controls whether a list may be admitted.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
             fallback = supplement_missing_engine1_futures_data(context)
