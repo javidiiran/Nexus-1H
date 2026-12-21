@@ -80,7 +80,14 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.requests.put")
     @patch("telegram_controller.requests.get")
     def test_closed_signal_window_activation_persists_exact_two_hours(self, get, put):
-        get.return_value.status_code = 404
+        get.return_value.status_code = 200
+        existing_state = {"schema_version": "nexus.engine3.state.v1",
+                          "resolved_candidates": {"old": {"reason": "signal_issued"}},
+                          "candidate_windows": {"keep": {"symbol": "PF_KEEPUSD"}}}
+        get.return_value.json.return_value = {
+            "sha": "state-sha",
+            "content": base64.b64encode(json.dumps(existing_state).encode()).decode(),
+        }
         put.return_value.status_code = 200
         put.return_value.json.return_value = {"content": {"sha": "saved-blob"}}
         with patch("telegram_controller.GITHUB_TOKEN", "token"), patch(
@@ -91,7 +98,10 @@ class TelegramControllerTests(unittest.TestCase):
         end = datetime.fromisoformat(override["expires_at"])
         self.assertEqual((end - start).total_seconds(), 7200)
         stored = json.loads(base64.b64decode(put.call_args.kwargs["json"]["content"]))
-        self.assertEqual(stored["duration_seconds"], 7200)
+        self.assertEqual(stored["signal_window_override"]["duration_seconds"], 7200)
+        self.assertIn("resolved_candidates", stored)
+        self.assertIn("candidate_windows", stored)
+        self.assertIn("/contents/data/engine3_state.json", get.call_args.args[0])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.activate_closed_signal_window")
