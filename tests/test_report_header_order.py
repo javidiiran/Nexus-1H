@@ -34,8 +34,8 @@ class ReportHeaderOrderTests(unittest.TestCase):
         lines = report.splitlines()
         self.assertIn("جهت مجاز نهایی برای کل فهرست: صعودی", lines[0])
         self.assertIn("مجوز یک‌ساعته BTC: فعال", lines[0])
-        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند سالم", lines[1])
-        self.assertIn("روند چهارساعته BTC: صعودی | مرحله: میانه روند سالم", lines[2])
+        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانهٔ روند", lines[1])
+        self.assertIn("روند چهارساعته BTC: صعودی | مرحله: میانهٔ روند", lines[2])
         self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: ابتدای روند", lines[3])
 
     def test_all_report_types_start_with_permission_then_btc_trends(self):
