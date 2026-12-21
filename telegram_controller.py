@@ -336,7 +336,7 @@ def send_current_assets_report() -> None:
         lines.insert(4, f"تعداد دارایی‌های دارای گزارش: {len(rendered)}")
         if count == 0 and not xaut:
             lines.append("⚠️ در snapshot ذخیره‌شده، جزئیات ارزهای دیگر موجود نیست.")
-        send_report("\\n".join(lines))
+        send_report("\n".join(lines))
     except Exception as exc:
         send_report(
             "📊 NEXUS FUTURES | گزارش وضعیت فعلی ارزها\n"
