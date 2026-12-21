@@ -282,16 +282,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
         self.assertEqual(INTERVALS["engine3"], 30)
 
-    def test_top_daily_movers_rank_by_directional_daily_return_before_adx_er(self):
+    def test_candidates_rank_by_aligned_daily_return_then_overall_score_only(self):
         stronger_mover = {
-            "daily_mover_top10_aligned": True, "score": 60,
+            "daily_mover_top10_aligned": False, "score": 60,
             "components": {
                 "aligned_24h_return_pct": 9.0,
                 "daily_adx_er_priority": 35.0,
                 "multi_timeframe_adx_er_smoothness": 50.0,
             },
         }
-        stronger_adx = {
+        stronger_score = {
             "daily_mover_top10_aligned": True, "score": 80,
             "components": {
                 "aligned_24h_return_pct": 4.0,
@@ -301,7 +301,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertGreater(
             runner._engine2_candidate_rank_key(stronger_mover),
-            runner._engine2_candidate_rank_key(stronger_adx),
+            runner._engine2_candidate_rank_key(stronger_score),
+        )
+        same_mover_lower_score = {
+            "score": 60, "components": {"aligned_24h_return_pct": 9.0,
+                                        "daily_adx_er_priority": 99.0},
+        }
+        same_mover_higher_score = {
+            "score": 80, "components": {"aligned_24h_return_pct": 9.0,
+                                        "daily_adx_er_priority": 1.0},
+        }
+        self.assertGreater(
+            runner._engine2_candidate_rank_key(same_mover_higher_score),
+            runner._engine2_candidate_rank_key(same_mover_lower_score),
         )
 
     def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
