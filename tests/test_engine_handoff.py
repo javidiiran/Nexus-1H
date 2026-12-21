@@ -252,7 +252,7 @@ class EngineHandoffTests(unittest.TestCase):
         # A non-signalled invalidated candidate is eligible for a fresh candidate ID.
         self.assertIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
 
-    def test_candidate_is_retained_while_price_stays_inside_its_original_swing_box(self):
+    def test_candidate_outside_daily_top_ten_is_not_retained(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["first_seen_at"] = (now - timedelta(minutes=31)).isoformat()
@@ -274,11 +274,8 @@ class EngineHandoffTests(unittest.TestCase):
             },
             price=101.0, atr=0.1, swing_low_age=30,
         )
-        self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertEqual(document["active_candidates"][0]["symbol"], "PF_TESTUSD")
-        self.assertTrue(document["active_candidates"][0]["retained"])
-        self.assertEqual(document["active_candidates"][0]["swing_setup"]["allowed_price_box_low"], 100.0)
-        self.assertEqual(document["active_candidates"][0]["swing_setup"]["allowed_price_box_high"], 103.0)
+        self.assertEqual(len(document["active_candidates"]), 0)
+        self.assertEqual(document["selected_top_20"], [])
 
     def test_candidate_is_removed_immediately_when_live_price_exits_original_swing_box(self):
         now = datetime.now(timezone.utc)
