@@ -1183,7 +1183,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_keeps_planning_all_candidates_when_btc_gate_is_closed(self, send, save, planner_class, prices):
+    def test_engine3_blocks_all_candidates_when_btc_gate_is_closed(self, send, save, planner_class, prices):
         candidate = {"candidate_id": "paused-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
         planner_class.return_value.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bearish",
@@ -1207,15 +1207,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
-        planner_class.return_value.run.assert_called_once()
+        planner_class.return_value.run.assert_not_called()
         saved_status = [
             call.args[1] for call in save.call_args_list
             if call.args[0] == "data/engine3_status.json"
         ]
         self.assertEqual(len(saved_status), 1)
-        self.assertEqual(saved_status[0]["candidate_count"], 1)
-        self.assertEqual(len(saved_status[0]["plans"]), 1)
-        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_1h_gate_active"])
+        self.assertEqual(saved_status[0]["candidate_count"], 0)
+        self.assertEqual(saved_status[0]["plans"], [])
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"direction": "bullish", "swing_setup": {
@@ -1766,7 +1765,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"generated_at": now.isoformat(),
               "source_engine1_generated_at": now.isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate]}, "engine2"),
+              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "btc_hourly_direction": "bearish",
+              "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {
