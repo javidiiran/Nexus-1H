@@ -20,6 +20,7 @@ from nexus.independent_runner import (
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
     _btc_direction_window_status,
+    _publish_btc_lifecycle_transition,
     _btc_three_state,
     _btc_regime_transition_changed,
     run_engine1_cycle,
@@ -56,6 +57,53 @@ class AutomaticSignalGateTests(unittest.TestCase):
         )
         self._window_patch.start()
         self.addCleanup(self._window_patch.stop)
+
+    def test_same_direction_late_to_early_transition_opens_new_three_hour_window(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        state = {"btc_lifecycle_1h_direction": "bullish",
+                 "btc_lifecycle_1h_stage_key": "bullish:late"}
+        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
+            "status": "ok", "direction": "bullish", "stage": "early"}}}}}
+        with patch.object(runner, "utc_now", return_value=now), patch.object(
+            runner, "send_telegram", return_value=True
+        ) as send:
+            self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
+        window = state["btc_direction_signal_window"]
+        self.assertEqual(window["direction"], "bullish")
+        self.assertEqual(window["trigger"], "reported_btc_1h_new_trend_start")
+        self.assertEqual(window["started_at"], now.isoformat())
+        self.assertEqual(window["expires_at"], (now + timedelta(hours=3)).isoformat())
+        self.assertIn("فقط سه ساعت", send.call_args.args[0])
+
+    def test_direction_flip_opens_window_even_if_new_stage_is_middle(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        state = {"btc_lifecycle_1h_direction": "bearish",
+                 "btc_lifecycle_1h_stage_key": "bearish:late"}
+        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
+            "status": "ok", "direction": "bullish", "stage": "middle"}}}}}
+        with patch.object(runner, "utc_now", return_value=now), patch.object(
+            runner, "send_telegram", return_value=True
+        ):
+            self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
+        self.assertEqual(state["btc_direction_signal_window"]["direction"], "bullish")
+        self.assertEqual(state["btc_direction_signal_window"]["trigger"], "reported_btc_1h_direction_flip")
+
+    def test_middle_to_late_does_not_reopen_or_extend_three_hour_window(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        existing = {"direction": "bullish",
+                    "started_at": (now - timedelta(hours=1)).isoformat(),
+                    "expires_at": (now + timedelta(hours=2)).isoformat(),
+                    "trigger": "reported_btc_1h_new_trend_start"}
+        state = {"btc_lifecycle_1h_direction": "bullish",
+                 "btc_lifecycle_1h_stage_key": "bullish:middle",
+                 "btc_direction_signal_window": existing.copy()}
+        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
+            "status": "ok", "direction": "bullish", "stage": "late"}}}}}
+        with patch.object(runner, "utc_now", return_value=now), patch.object(
+            runner, "send_telegram", return_value=True
+        ):
+            self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
+        self.assertEqual(state["btc_direction_signal_window"], existing)
 
     def test_btc_direction_window_opens_only_for_three_hours_after_report(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
