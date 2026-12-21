@@ -47,7 +47,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "expires_at": "2026-12-21T11:00:00+00:00",
         }}
         override = {"activated_at": "2026-12-21T11:30:00+00:00",
-                    "expires_at": "2026-12-21T13:30:00+00:00"}
+                    "expires_at": "2026-12-21T13:30:00+00:00",
+                    "activation_btc_direction": "bullish",
+                    "activation_window_started_at": "2026-12-21T06:00:00+00:00"}
         active = runner._btc_signal_window_gate(window, override, "bullish", now)
         self.assertTrue(active["active"])
         self.assertTrue(active["manual_override"])
