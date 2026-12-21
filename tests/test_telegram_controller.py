@@ -271,7 +271,13 @@ class TelegramControllerTests(unittest.TestCase):
                            "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -0.5},
                            "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.2}}},
                            "technical_rating": {"ratings": {tf: "BEARISH" for tf in ("5m","15m","30m","1h","4h","1d")}}}}}
-        engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
+        active_window = {
+            "active": True, "direction": "bullish",
+            "started_at": (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(),
+            "expires_at": (datetime.now(timezone.utc) + timedelta(hours=2, minutes=50)).isoformat(),
+        }
+        engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند",
+                                "direction_window": active_window},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
                    "source_engine1_fresh": True, "selected_count": 20,
                    "selected_top_20": candidates, "active_candidates": candidates}
@@ -339,7 +345,14 @@ class TelegramControllerTests(unittest.TestCase):
             "checked_at": stamp, "source_engine2_generated_at": stamp,
             "source_engine1_generated_at": stamp,
             "candidate_count": 20, "setup_ready_count": 0,
-            "waiting_confirmation_count": 20, "btc_gate": {"active": True, "direction": "bullish"},
+            "waiting_confirmation_count": 20, "btc_gate": {
+                "active": True, "direction": "bullish",
+                "direction_window": {
+                    "active": True, "direction": "bullish",
+                    "started_at": (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(),
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=2, minutes=50)).isoformat(),
+                },
+            },
             "market_context": {
                 "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"}},
                 "assets": {"PF_XAUTUSD": {"daily_trend": {"direction": "bearish", "trend_stage": "persistent"}}},
