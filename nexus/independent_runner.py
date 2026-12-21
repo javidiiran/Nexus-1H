@@ -36,6 +36,7 @@ ENGINE1_STATE_PATH = "data/engine1_state.json"
 ENGINE2_PATH = "data/engine2_candidates.json"
 ENGINE2_FILTER_REPORT_PATH = "data/engine2_filter_report.json"
 ENGINE3_STATE_PATH = "data/engine3_state.json"
+ENGINE3_SIGNAL_WINDOW_OVERRIDE_PATH = "data/engine3_signal_window_override.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_PENDING_DELIVERY_PATH = "data/engine3_pending_signal_deliveries.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
@@ -174,6 +175,44 @@ def _btc_direction_window_status(
         "started_at": started.isoformat(), "expires_at": expires.isoformat(),
         "remaining_seconds": remaining,
         "reason": "five_hour_direction_window_open" if active else "five_hour_direction_window_expired",
+    }
+
+
+def _btc_signal_window_gate(
+    window_state: dict[str, Any] | None,
+    override: dict[str, Any] | None,
+    expected_direction: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Apply the normal five-hour gate or a time-limited manual two-hour bypass.
+
+    A lifecycle window that starts after the manual override was activated is a
+    genuine new BTC trend. It takes precedence and keeps its normal five-hour
+    lifetime even after the manual override expires.
+    """
+    checked_at = now or utc_now()
+    window = _btc_direction_window_status(window_state, checked_at)
+    record = override if isinstance(override, dict) else {}
+    activated_at = parse_time(record.get("activated_at"))
+    expires_at = parse_time(record.get("expires_at"))
+    if activated_at is None or expires_at is None or not (activated_at <= checked_at < expires_at):
+        return window
+    lifecycle = (window_state or {}).get("btc_direction_signal_window") or {}
+    lifecycle_started = parse_time(lifecycle.get("started_at"))
+    new_trend_after_override = lifecycle_started is not None and lifecycle_started > activated_at
+    if new_trend_after_override:
+        return window
+    direction = str(expected_direction or "").strip().lower()
+    if direction not in ("bullish", "bearish"):
+        return window
+    return {
+        **window,
+        "active": True,
+        "direction": direction,
+        "remaining_seconds": max(0, int((expires_at - checked_at).total_seconds())),
+        "reason": "manual_two_hour_closed_window_override",
+        "manual_override": True,
+        "manual_override_expires_at": expires_at.isoformat(),
     }
 
 
@@ -2067,6 +2106,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         return
     handoff_btc_direction = str(document.get("btc_hourly_direction") or
                                 (document.get("btc_gate") or {}).get("direction") or "").lower()
+    signal_window_override, _ = load_json(
+        ENGINE3_SIGNAL_WINDOW_OVERRIDE_PATH, token, repository, default={}
+    )
+    signal_window_override = signal_window_override if isinstance(signal_window_override, dict) else {}
     direction_window = _btc_direction_window_status({
         "btc_direction_signal_window": document.get("btc_direction_window"),
         "btc_hourly_direction": handoff_btc_direction,
@@ -2442,18 +2485,23 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # The three technical confirmations are complete. BTC 1H direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
-        latest_window = _btc_direction_window_status({
-            "btc_direction_signal_window": document.get("btc_direction_window"),
-            "btc_hourly_direction": handoff_btc_direction,
-        })
+        latest_window = _btc_signal_window_gate(
+            {
+                "btc_direction_signal_window": document.get("btc_direction_window"),
+                "btc_hourly_direction": handoff_btc_direction,
+            },
+            signal_window_override,
+            direction,
+        )
         if not latest_window["active"] or latest_window.get("direction") != direction:
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "btc_five_hour_direction_window_closed"
             plan["plan_status"] = "five_hour_btc_direction_window_closed"
             plan["entry_setup_confirmed"] = False
             plan["btc_direction_window"] = latest_window
-            plan["reason"] = "مهلت پنج‌ساعته روند BTC پایان یافته یا جهت آن با نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست."
+            plan["reason"] = ("پنجره عادی پنج‌ساعته بسته است؛ مجوز موقت دوساعته نیز فعال نیست." if not latest_window.get("manual_override") else "جهت پنجره BTC با نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.")
             continue
+        plan["btc_direction_window"] = latest_window
         btc_check = _btc_final_signal_gate(planner.client, direction)
         plan["btc_final_check"] = btc_check
         if not btc_check.get("allowed"):
