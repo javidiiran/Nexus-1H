@@ -907,7 +907,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             + " — فقط عامل کمکی رتبه‌بندی است و اسکن ارزها را متوقف نمی‌کند."
         ),
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "نامزد حفظ‌شده در هر چرخه دوباره از نظر هم‌جهتی روند ۱H و ۴H ارز، خستگی ۱H و ماندن قیمت در باکس ثابت بررسی می‌شود؛ مرحله BTC فقط نمایشی است. سیگنال پس از تریگر ۱۵M، تریگر ۵M در پنجره هفت‌کندلی، هم‌جهتی روند ۱M و مجوز نهایی جهت ۱H بیت‌کوین صادر می‌شود.",
+        "نامزد حفظ‌شده در هر چرخه دوباره از نظر هم‌جهتی روند ۱H و ۴H ارز، خستگی ۱H و ماندن قیمت در باکس ثابت بررسی می‌شود؛ مرحله BTC فقط نمایشی است. سیگنال فقط پس از زنجیره ترتیبی MACD در ۱۵M، سپس ۵M و سپس ۱M صادر می‌شود؛ هر مرحله پس از عبور قفل می‌شود و کل زنجیره از عبور ۱۵M حداکثر ۹۰ دقیقه فرصت دارد.",
         "",
         _engine2_filter_report_text(document),
         "",
@@ -2277,9 +2277,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
             })
             continue
-        # No one-hour trigger latch: both 15M and 5M triggers must still be
-        # present in their own rolling seven-closed-candle windows. The signal
-        # uses the current live quote; it does not wait for a later limit-zone touch.
+        # The ordered MACD sequence is already latched above; no legacy
+        # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
         plan["live_entry_confirmed"] = entry_confirmed_live
         plan["live_price_inside_entry_zone"] = bool(
@@ -2289,18 +2288,19 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             (plan.get("entry_zone") or {})["low"] <= live_price <= (plan.get("entry_zone") or {})["high"]
         )
         if not entry_confirmed_live:
-            if not ((plan.get("15m_trigger") or {}).get("confirmed")):
-                plan["signal_gate_status"] = "waiting_for_15m_trigger"
-                plan["reason"] = "در انتظار تریگر ۱۵ دقیقه و حرکت هم‌جهت در هفت کندل بسته‌شده اخیر."
-            elif not ((plan.get("5m_alignment") or {}).get("confirmed")):
-                plan["signal_gate_status"] = "waiting_for_5m_trigger"
-                plan["reason"] = "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تریگر ۵ دقیقه در هفت کندل بسته‌شده اخیر."
-            elif not ((plan.get("1m_macd_alignment") or {}).get("confirmed")):
-                plan["signal_gate_status"] = "waiting_for_1m_trend_alignment"
-                plan["reason"] = "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."
+            stage = str(plan.get("macd_sequence_stage") or "waiting_15m")
+            if stage == "waiting_15m":
+                plan["signal_gate_status"] = "waiting_for_15m_macd_color_transition"
+                plan["reason"] = "در انتظار تغییر رنگ MACD در ۱۵ دقیقه طبق شرط خط صفر."
+            elif stage == "waiting_5m":
+                plan["signal_gate_status"] = "waiting_for_5m_macd_color_transition"
+                plan["reason"] = "فیلتر ۱۵ دقیقه قفل شده؛ در انتظار تغییر رنگ MACD در پنج کندل بسته‌شده اخیر ۵ دقیقه."
+            elif stage == "waiting_1m":
+                plan["signal_gate_status"] = "waiting_for_1m_macd_color_transition"
+                plan["reason"] = "فیلترهای ۱۵ و ۵ دقیقه قفل شده‌اند؛ در انتظار تغییر رنگ MACD در پنج کندل بسته‌شده اخیر یک‌دقیقه."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
-                plan["reason"] = "تریگرها تأیید شده‌اند؛ در انتظار قیمت زنده معتبر برای ثبت نقطه ورود."
+                plan["reason"] = "زنجیره سه‌مرحله‌ای MACD کامل شده؛ در انتظار قیمت زنده معتبر."
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
