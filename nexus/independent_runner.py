@@ -196,15 +196,35 @@ def _btc_signal_window_gate(
     expires_at = parse_time(record.get("expires_at"))
     if activated_at is None or expires_at is None or not (activated_at <= checked_at < expires_at):
         return window
+    if record.get("cancelled_at"):
+        return window
     lifecycle = (window_state or {}).get("btc_direction_signal_window") or {}
     lifecycle_started = parse_time(lifecycle.get("started_at"))
-    new_trend_after_override = lifecycle_started is not None and lifecycle_started > activated_at
-    if new_trend_after_override:
-        return window
-    direction = str(expected_direction or "").strip().lower()
+    baseline_started = parse_time(record.get("activation_window_started_at"))
     current_direction = str(
         lifecycle.get("direction") or (window_state or {}).get("btc_hourly_direction") or ""
     ).strip().lower()
+    baseline_direction = str(record.get("activation_btc_direction") or "").strip().lower()
+    window_changed = (
+        lifecycle_started is not None
+        and (baseline_started is None or lifecycle_started != baseline_started)
+    )
+    direction_reversed = (
+        baseline_direction in ("bullish", "bearish")
+        and current_direction in ("bullish", "bearish")
+        and current_direction != baseline_direction
+    )
+    if window_changed or direction_reversed:
+        return {
+            **window,
+            "active": False,
+            "manual_override_cancelled": True,
+            "cancel_reason": (
+                "new_five_hour_window_started" if window_changed
+                else "btc_direction_reversed"
+            ),
+        }
+    direction = str(expected_direction or "").strip().lower()
     if direction not in ("bullish", "bearish") or current_direction != direction:
         return window
     return {
@@ -2127,6 +2147,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     signal_window_override = state.get("signal_window_override") or {}
     signal_window_override = signal_window_override if isinstance(signal_window_override, dict) else {}
     previous_state_document = json.loads(json.dumps(state))
+    if signal_window_override and not signal_window_override.get("cancelled_at"):
+        invalidation = _btc_signal_window_gate(
+            {
+                "btc_direction_signal_window": document.get("btc_direction_window"),
+                "btc_hourly_direction": handoff_btc_direction,
+            },
+            signal_window_override,
+            str(handoff_btc_direction or "").strip().lower(),
+        )
+        if invalidation.get("manual_override_cancelled"):
+            signal_window_override["cancelled_at"] = utc_now().isoformat()
+            signal_window_override["cancel_reason"] = invalidation.get("cancel_reason")
     resolved = state.get("resolved_candidates") or {}
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
