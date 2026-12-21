@@ -10,6 +10,44 @@ from main import build_engine1_report
 
 
 class TelegramControllerTests(unittest.TestCase):
+    def test_list_button_hides_cached_candidates_after_btc_three_hour_window_expires(self):
+        expired = {
+            "direction": "bullish",
+            "started_at": (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),
+            "expires_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        }
+        document = {"btc_gate": {"active": True, "direction": "bullish", "direction_window": expired},
+                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "selected_top_20": [{"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}],
+                    "active_candidates": [{"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}],
+                    "selected_count": 1}
+        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bullish"}}}},
+                   "assets": {}}
+        with patch("telegram_controller.github_read_json", return_value=document), \\
+             patch("telegram_controller._load_matching_engine1_context", return_value=context), \\
+             patch("telegram_controller._load_engine1_snapshot", return_value={"generated_at": document["generated_at"]}), \\
+             patch("telegram_controller.send_report") as send, \\
+             patch("telegram_controller.send_asset_chart_photos") as charts:
+            send_top20_candidates()
+        self.assertIn("منقضی", send.call_args.args[0])
+        charts.assert_not_called()
+
+    def test_entry_button_hides_cached_plans_after_btc_three_hour_window_expires(self):
+        expired = {
+            "direction": "bearish",
+            "started_at": (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat(),
+            "expires_at": (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(),
+        }
+        status = {"checked_at": datetime.now(timezone.utc).isoformat(),
+                  "btc_gate": {"active": True, "direction": "bearish", "direction_window": expired},
+                  "market_context": {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bearish"}}}}},
+                  "plans": [{"symbol": "PF_OLDUSD", "direction": "bearish"}], "candidate_count": 1}
+        with patch("telegram_controller.github_read_json", return_value=status), \\
+             patch("telegram_controller.send_report") as send:
+            send_entry_points_report()
+        self.assertIn("منقضی", send.call_args.args[0])
+        self.assertNotIn("PF_OLDUSD", send.call_args.args[0])
+
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
