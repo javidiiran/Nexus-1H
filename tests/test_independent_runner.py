@@ -1738,8 +1738,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_trigger")
-        self.assertEqual(plan["trigger_window_policy"]["15m_lookback_closed_candles"], 7)
+        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_macd_color_transition")
+        self.assertEqual(plan["trigger_window_policy"]["sequence"], ["15m", "5m", "1m"])
+        self.assertTrue(plan["trigger_window_policy"]["no_backtracking"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertNotIn("pending_15m_trigger",
                          state_docs[-1]["candidate_windows"]["rolling-seven-bars"])
@@ -1927,9 +1928,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_setup_confirmed": True,
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
             "entry": 101.0, "stop_loss": 102.0, "targets": {},
-            "15m_trigger": {"confirmed": True},
-            "5m_alignment": {"confirmed": True},
-            "1m_macd_alignment": {"confirmed": True},
+            "15m_trigger": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=20)).timestamp() * 1000)},
+            "5m_alignment": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=5)).timestamp() * 1000)},
+            "1m_macd_alignment": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=1)).timestamp() * 1000)},
             "legacy_setup_ready": True,
             "entry_zone": {"low": 99.5, "high": 100.5},
         }]}
