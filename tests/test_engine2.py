@@ -215,6 +215,50 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertIn("components",item)
         self.assertIsInstance(item["eligible"],bool)
 
+
+    def test_outside_zone_is_rejected_even_when_daily_return_is_the_market_leader(self):
+        asset = make_asset("bullish")
+        asset["daily_trend"]["return_24h_pct"] = 999.0
+        outside_zone = {"qualified": False, "reason": "price_outside_1h_level_zone"}
+        with patch("nexus.engine2._hourly_swing_zone", return_value=outside_zone), \
+             patch("nexus.engine2.evaluate_hourly_fatigue", return_value={
+                 "status": "ok", "score": 10, "blocked": False,
+                 "reversal_confirmed": False,
+             }):
+            item = _asset_score(asset, 2_000_000, direction_override="bullish")
+        self.assertFalse(item["eligible"])
+        self.assertIn("price_outside_1h_level_zone", item["rejection_reasons"])
+        self.assertEqual(item["daily"]["return_24h_pct"], 999.0)
+
+    def test_rank_uses_aligned_daily_return_then_overall_score_not_top10_flags(self):
+        assets = {
+            "PF_HIGH": {"symbol": "PF_HIGH", "data_status": "ok",
+                        "daily_trend": {"return_24h_pct": 9.0}},
+            "PF_SECOND": {"symbol": "PF_SECOND", "data_status": "ok",
+                          "daily_trend": {"return_24h_pct": 6.0}},
+            "PF_TIE": {"symbol": "PF_TIE", "data_status": "ok",
+                       "daily_trend": {"return_24h_pct": 9.0}},
+            "PF_OUTSIDE": {"symbol": "PF_OUTSIDE", "data_status": "ok",
+                           "daily_trend": {"return_24h_pct": 99.0}},
+        }
+        def scored(asset, _max_volume, daily_leader=False, direction_override=None):
+            symbol = asset["symbol"]
+            return {
+                "symbol": symbol, "direction": direction_override,
+                "eligible": symbol != "PF_OUTSIDE",
+                "score": {"PF_HIGH": 70, "PF_SECOND": 99,
+                          "PF_TIE": 80, "PF_OUTSIDE": 100}[symbol],
+                "rejection_reasons": [] if symbol != "PF_OUTSIDE" else ["price_outside_1h_level_zone"],
+                "components": {"aligned_24h_return_pct": asset["daily_trend"]["return_24h_pct"]},
+                "daily": {"return_24h_pct": asset["daily_trend"]["return_24h_pct"]},
+            }
+        with patch("nexus.engine2._asset_score", side_effect=scored):
+            result = TrendIntelligenceEngine().run(make_context(assets, "bullish"))
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]],
+                         ["PF_TIE", "PF_HIGH", "PF_SECOND"])
+        self.assertNotIn("PF_OUTSIDE", [x["symbol"] for x in result["selected_top_20"]])
+        self.assertEqual([x["rank"] for x in result["selected_top_20"]], [1, 2, 3])
+
     def test_btc_directional_permission_ignores_lifecycle_stage(self):
         for stage in ("late","range","transition","unknown"):
             gate=TrendIntelligenceEngine._btc_gate(make_context({}, "bullish", stage))
