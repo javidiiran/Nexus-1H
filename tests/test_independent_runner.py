@@ -2062,7 +2062,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "signal_gate_status": "waiting_for_final_btc_gate",
             "entry_setup_confirmed": True,
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
-            "entry": 101.0, "stop_loss": 99.0, "targets": {"tp1": 101.0, "tp2": 98.0},
+            "entry": 101.0, "stop_loss": 99.0, "targets": {},
             "swing_high_15m": 102.0, "stop_atr_buffer_15m": 0.5,
             "15m_trigger": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=20)).timestamp() * 1000)},
             "5m_alignment": {"confirmed": True, "trigger_candle_time_ms": int((now - timedelta(minutes=5)).timestamp() * 1000)},
@@ -2099,7 +2099,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["signal_count"], 1)
         self.assertEqual(plan["live_entry_price"], 100.0)
         self.assertEqual(plan["stop_loss"], 102.5)
-        self.assertEqual(plan["targets"], {"tp1": 98.0})
+        self.assertEqual(plan["targets"], {})
         self.assertTrue(btc_gate.called)
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
