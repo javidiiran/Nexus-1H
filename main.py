@@ -393,7 +393,7 @@ def build_entry_report(
         "",
     ]
     final_signal_plan = next(
-        (item for item in plans if item.get("status") == "signal_issued"
+        (item for item in plans if item.get("status") in ("setup_ready", "signal_issued")
          or item.get("signal_gate_status") == "signal_issued"),
         None,
     )
@@ -411,7 +411,8 @@ def build_entry_report(
             elapsed_text = f"{elapsed_minutes // 60} ساعت و {elapsed_minutes % 60} دقیقه"
         else:
             elapsed_text = "نامشخص"
-        lines.append(
+        lines.insert(
+            0,
             f"⏱ زمان سپری‌شده از شروع پنجره مجاز سیگنال: {elapsed_text} | "
             f"جهت قبلی BTC: {previous_btc_direction} ← جهت فعلی BTC: {current_btc_direction}"
         )
