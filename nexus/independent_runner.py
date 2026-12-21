@@ -694,7 +694,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         "independent_cycle_id": str(uuid.uuid4()),
     }
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
-    # A direction flip or transition into the early stage opens the three-hour list/signal window.
+    # A direction flip or transition into the early stage opens the three-hour final-signal window.
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
@@ -1079,7 +1079,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     else:
         fresh = True
         # Apply BTC 1H direction/data validity before optional Futures fallback.
-        # The separate lifecycle window below controls whether a list may be admitted.
+        # The separate lifecycle window below is metadata for final signal gating only.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
             fallback = supplement_missing_engine1_futures_data(context)
