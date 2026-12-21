@@ -40,12 +40,26 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(result["confirmed"], result)
         self.assertEqual(result["color_transition"], "light_green_to_dark_green")
 
-    def test_5m_macd_keeps_original_latest_transition_behavior(self):
+    def test_5m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
         bars = [candle(i * 300000, 100+i*0.1) for i in range(60)]
-        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.44]
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.48]
         with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-            result = _macd_color_transition_filter(bars, "bullish", "5m", lookback_bars=5)
-        self.assertFalse(result["confirmed"])
+            result = _macd_color_transition_filter(
+                bars, "bullish", "5m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+
+    def test_1m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
+        bars = [candle(i * 60000, 100-i*0.1) for i in range(60)]
+        histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bearish", "1m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
 
 
     def setUp(self):
