@@ -130,6 +130,81 @@ def _macd_histogram_series(candles: list[dict]) -> list[float]:
     return [line[offset + i] - signal[i] for i in range(len(signal))]
 
 
+
+
+def _macd_color_transition_filter(
+    candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5
+) -> dict[str, Any]:
+    """Require the exact zero-line and histogram-color transition requested for this timeframe.
+
+    Bullish: histogram remains below zero and changes light-red -> dark-red.
+    Bearish: histogram remains above zero and changes light-green -> dark-green.
+    The transition must occur within the most recent five CLOSED candles.
+    """
+    side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
+    empty = {
+        "confirmed": False, "timeframe": timeframe, "direction": direction,
+        "lookback_closed_candles": lookback_bars, "color_transition": None,
+        "trigger_candle_time_ms": None, "histogram": None,
+        "histogram_previous": None, "checks": {},
+    }
+    if side is None or len(candles) < 36:
+        return {**empty, "reason": "insufficient_closed_candles_or_invalid_direction"}
+    histogram = _macd_histogram_series(candles)
+    if len(histogram) < 3:
+        return {**empty, "reason": "macd_histogram_warmup_incomplete"}
+    offset = len(candles) - len(histogram)
+    first_current = max(2, len(histogram) - max(1, int(lookback_bars)))
+    for index in range(len(histogram) - 1, first_current - 1, -1):
+        older, previous, current = (
+            float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
+        )
+        if side == "long":
+            previous_color = previous < 0 and previous > older
+            current_color = current < 0 and current < previous
+            transition = "light_red_to_dark_red"
+        else:
+            previous_color = previous > 0 and previous < older
+            current_color = current > 0 and current > previous
+            transition = "light_green_to_dark_green"
+        if previous_color and current_color:
+            candle_index = offset + index
+            raw_time = candles[candle_index].get("time")
+            try:
+                stamp = int(float(raw_time))
+                if stamp < 10_000_000_000:
+                    stamp *= 1000
+            except (TypeError, ValueError, OverflowError):
+                stamp = None
+            return {
+                "confirmed": True, "timeframe": timeframe, "direction": direction,
+                "lookback_closed_candles": lookback_bars,
+                "color_transition": transition, "zero_line_side": "below_zero" if side == "long" else "above_zero",
+                "trigger_candle_time_ms": stamp,
+                "histogram_previous": previous, "histogram": current,
+                "checks": {
+                    "previous_bar_correct_zero_line_side": True,
+                    "previous_bar_light_color": True,
+                    "current_bar_correct_zero_line_side": True,
+                    "current_bar_dark_color": True,
+                },
+                "reason": "ordered_macd_histogram_color_transition_confirmed",
+            }
+    return {
+        **empty,
+        "histogram_previous": float(histogram[-2]),
+        "histogram": float(histogram[-1]),
+        "checks": {
+            "zero_line_side": all(
+                value < 0 for value in histogram[-lookback_bars:]
+            ) if side == "long" else all(
+                value > 0 for value in histogram[-lookback_bars:]
+            ),
+            "required_color_transition": False,
+        },
+        "reason": "required_macd_histogram_color_transition_not_found_in_last_five_closed_candles",
+    }
+
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
     """Detect counter-momentum followed by two closed bars turning toward the trade."""
     if len(values) < 5:
@@ -762,18 +837,12 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
-    trigger15 = _15m_trigger_confirmation(m15, side)
-    align5 = (
-        _five_minute_alignment(m5, side) if len(m5) >= 40 else
-        {"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None,
-         "macd_line_signal_cross": False,
-         "reason": "Closed 5M history is not yet available."}
-    )
-    macd1 = (
-        _macd_line_aligned(m1, side) if len(m1) >= 36 else
-        {"confirmed": False, "line": None, "signal": None, "histogram": None,
-         "reason": "Closed 1M history is not yet available."}
-    )
+    # Fresh Engine 3 entry chain: strict MACD histogram color transition on
+    # closed candles only. Sequence latching and the 90-minute deadline are
+    # enforced by the runner; these functions only detect each timeframe event.
+    trigger15 = _macd_color_transition_filter(m15, direction, "15m", lookback_bars=5)
+    align5 = _macd_color_transition_filter(m5, direction, "5m", lookback_bars=5)
+    macd1 = _macd_color_transition_filter(m1, direction, "1m", lookback_bars=5)
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
         "entry_zone": planned_zone, "planned_entry_zone": planned_zone,
@@ -800,7 +869,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "volume_ratio_5m": align5.get("volume_ratio"),
         "15m_trigger": trigger15, "5m_alignment": align5,
         "1m_macd_alignment": macd1, "1m_trend_alignment": macd1,
-        "entry_setup_confirmed": bool(trigger15["confirmed"] and align5["confirmed"] and macd1["confirmed"]),
+        "entry_setup_confirmed": False,
         "five_minute_trend_confirmed": bool(align5["confirmed"]),
         "five_minute_volume_confirmed": bool(align5["checks"].get("volume_participation")),
         "volume_confirmation_floor": trigger15.get("volume_confirmation_floor", 0.65),
@@ -1330,9 +1399,9 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "Engine2 requires asset 1H and 4H direction alignment; Engine3 revalidates the live 1H direction before signal issuance",
-                "reversal_confirmation": "closed_15m_MACD_histogram_or_SQZMOM_counter_move_turn_or_MACD_line_signal_cross_plus_RSI_EMA_or_DMI_support_and_volume_at_least_0.65x; then_closed_5m_directional_trigger_with_followthrough; finally_1m_EMA9_directional_trend_alignment_only",
-                "smc_confirmation": "closed_15m_directional_order_block_displacement_with_volume_at_least_0.65x_then_5m_alignment_and_1m_MACD_confirmation",
-                "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout"],
+                "reversal_confirmation": "strict_ordered_MACD_histogram_color_transition: 15M light_red_to_dark_red_below_zero_for_BUY_or_light_green_to_dark_green_above_zero_for_SELL; then_same_5M_transition_within_last_5_closed_candles; then_same_1M_transition_within_last_5_closed_candles; stages_latched_without_rechecking_prior_filters; 90_minute_deadline_from_15M_pass",
+                "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
+                "entry_setups": ["15m_MACD_color_transition", "5m_MACD_color_transition", "1m_MACD_color_transition"],
                 "entry_confluence_minimum": "asset 1H and 4H trends aligned at Engine 2 admission; 15M directional trigger in last seven closed candles; 5M directional trigger in last seven closed candles; 1M EMA9 directional trend alignment only; volume is a modest 0.65x floor on the 15M trigger",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
