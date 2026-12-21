@@ -282,6 +282,68 @@ def send_market_report() -> None:
         )
 
 
+def send_current_assets_report() -> None:
+    """Show the latest persisted Engine 1 asset-status snapshot; never trigger a scan."""
+    try:
+        context = _load_engine1_snapshot()
+        generated_at = context.get("generated_at")
+        age_seconds = _timestamp_age_seconds(generated_at)
+        from main import format_asset_summary, format_market_asset_summary, tehran_timestamp
+
+        age_text = (
+            "نامشخص" if age_seconds is None
+            else f"{max(0, int(age_seconds)) // 60} دقیقه و {max(0, int(age_seconds)) % 60} ثانیه"
+        )
+        lines = [
+            "📊 NEXUS FUTURES | گزارش وضعیت فعلی ارزها",
+            f"زمان ثبت آخرین چرخه: {tehran_timestamp(generated_at)} (تهران)",
+            f"سن snapshot: {age_text}",
+            "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اسکن جدید و بدون درخواست تازه از Kraken.",
+        ]
+        if age_seconds is None or age_seconds > 15 * 60 or age_seconds < -5 * 60:
+            lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است؛ فقط آخرین داده ذخیره‌شده نمایش داده می‌شود.")
+
+        six_tf = context.get("six_timeframe_ratings") or context.get("technical_ratings") or {}
+        btc = context.get("btc") or {}
+        assets = context.get("assets") if isinstance(context.get("assets"), dict) else {}
+        lines.extend(["", "BTC:", format_market_asset_summary("PF_XBTUSD", btc, six_tf)])
+        xaut = assets.get("PF_XAUTUSD")
+        if isinstance(xaut, dict):
+            lines.extend(["", "طلا XAUT:", format_market_asset_summary("PF_XAUTUSD", xaut, six_tf)])
+
+        rendered: set[str] = {"PF_XBTUSD"}
+        if isinstance(xaut, dict):
+            rendered.add("PF_XAUTUSD")
+        count = 0
+        for symbol, item in assets.items():
+            normalized = str(symbol or "").upper()
+            if normalized in rendered or not isinstance(item, dict):
+                continue
+            row = dict(item)
+            row.setdefault("symbol", normalized)
+            lines.append(format_asset_summary(row, six_tf))
+            rendered.add(normalized)
+            count += 1
+        for item in context.get("leaders") or []:
+            if not isinstance(item, dict):
+                continue
+            symbol = str(item.get("symbol") or "").upper()
+            if not symbol or symbol in rendered:
+                continue
+            lines.append(format_asset_summary(item, six_tf))
+            rendered.add(symbol)
+            count += 1
+        lines.insert(4, f"تعداد دارایی‌های دارای گزارش: {len(rendered)}")
+        if count == 0 and not xaut:
+            lines.append("⚠️ در snapshot ذخیره‌شده، جزئیات ارزهای دیگر موجود نیست.")
+        send_report("\\n".join(lines))
+    except Exception as exc:
+        send_report(
+            "📊 NEXUS FUTURES | گزارش وضعیت فعلی ارزها\n"
+            f"دریافت آخرین snapshot موتور اول ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
+        )
+
+
 def _safe_float(value: Any) -> float | None:
     try:
         number = float(value)
@@ -878,7 +940,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
-    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report"}
+    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report", "current_assets"}
     _answer_callback(
         callback,
         "گزارش ذخیره‌شده در حال ارسال است." if action in report_actions
@@ -890,6 +952,8 @@ def handle_update(update: dict[str, Any]) -> bool:
             send_top20_candidates()
         elif action == "market_report":
             send_market_report()
+        elif action == "current_assets":
+            send_current_assets_report()
         elif action == "full_scan":
             telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد."})
             trigger_full_scan()
@@ -941,6 +1005,7 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
+        [{"text": "📊 گزارش وضعیت فعلی ارزها", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
