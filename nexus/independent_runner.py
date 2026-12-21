@@ -203,7 +203,10 @@ def _btc_signal_window_gate(
     if new_trend_after_override:
         return window
     direction = str(expected_direction or "").strip().lower()
-    if direction not in ("bullish", "bearish"):
+    current_direction = str(
+        lifecycle.get("direction") or (window_state or {}).get("btc_hourly_direction") or ""
+    ).strip().lower()
+    if direction not in ("bullish", "bearish") or current_direction != direction:
         return window
     return {
         **window,
