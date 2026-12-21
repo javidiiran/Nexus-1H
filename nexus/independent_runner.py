@@ -151,7 +151,7 @@ BTC_DIRECTION_WINDOW_SECONDS = 3 * 60 * 60
 def _btc_direction_window_status(
     state: dict[str, Any] | None, now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Allow lists/signals only during three hours after a BTC 1H direction flip or new-trend start."""
+    """Allow final signals only during three hours after a BTC 1H direction flip or new-trend start."""
     now = now or utc_now()
     record = (state or {}).get("btc_direction_signal_window") or {}
     direction = str(record.get("direction") or "").strip().lower()
@@ -535,7 +535,7 @@ def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
 
 def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, Any],
                                       token: str, repository: str) -> bool:
-    """Report BTC direction/stage transitions and open the three-hour admission window on a new trend start."""
+    """Report BTC direction/stage transitions and open the three-hour signal window on a new trend start."""
     btc = context.get("btc") or {}
     profile = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if profile.get("status") != "ok":
