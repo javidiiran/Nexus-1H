@@ -936,7 +936,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "live_price": 100.0, "entry_price": 99.0, "entry_zone": {"low": 98.8, "high": 99.2},
             "stop_loss": 97.0, "targets": {"tp1": 102.0}, "risk_pct_price": 2.0,
             "recommended_leverage": 10.0, "margin_loss_pct_at_recommended_leverage": 20.0,
-            "trigger": "pullback", "entry_confluence_score": 4,
+            "trigger": "15m_macd_histogram_color_transition", "entry_confluence_score": 4,
+            "15m_trigger": {"color_transition": "light_red_to_dark_red"},
+            "5m_alignment": {"color_transition": "light_red_to_dark_red"},
+            "1m_macd_alignment": {"color_transition": "light_red_to_dark_red"},
             "entry_setup_confirmed": True,
             "volume_ratio_5m": 1.35, "volume_confirmation_floor": 0.75,
             "volume_ratio_15m": 1.60, "volume_participation_15m_confirmed": True,
@@ -963,14 +966,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
         self.assertIn("مجوز نهایی BTC بر اساس جهت یک‌ساعته: تأیید شد", message)
-        self.assertIn("حجم 5M: 1.35x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)", message)
-        self.assertIn("حجم تریگر 15M: 1.60x میانگین | مشارکت در امتیاز تریگر: بله", message)
+        self.assertIn("تغییر رنگ MACD 15M: light_red_to_dark_red", message)
+        self.assertIn("تغییر رنگ MACD 5M: light_red_to_dark_red", message)
+        self.assertIn("تغییر رنگ MACD 1M: light_red_to_dark_red", message)
+        self.assertNotIn("حجم تریگر 15M:", message)
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
         self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
         self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
         self.assertIn("مرحله: middle", message)
         self.assertNotIn("SQZMOM", message)
-        self.assertNotIn("MACD", message)
+        self.assertIn("MACD", message)
         self.assertNotIn("RSI", message)
         self.assertNotIn("SMC", message)
         self.assertNotIn("ADX", message)
