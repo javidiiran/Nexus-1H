@@ -179,7 +179,7 @@ def _btc_direction_window_open(
     window: dict[str, Any] | None, expected_direction: str | None,
     current_direction: str | None = None, now: datetime | None = None,
 ) -> bool:
-    """Revalidate the three-hour BTC flip window at the moment a Telegram report is requested."""
+    """Revalidate the five-hour BTC flip window at the moment a Telegram report is requested."""
     record = window if isinstance(window, dict) else {}
     direction = str(record.get("direction") or "").strip().lower()
     started = record.get("started_at")
