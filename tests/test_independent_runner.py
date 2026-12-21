@@ -88,7 +88,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(state["btc_direction_signal_window"]["direction"], "bullish")
         self.assertEqual(state["btc_direction_signal_window"]["trigger"], "reported_btc_1h_direction_flip")
 
-    def test_middle_to_late_does_not_reopen_or_extend_three_hour_window(self):
+    def test_middle_to_late_does_not_reopen_or_extend_five_hour_window(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         existing = {"direction": "bullish",
                     "started_at": (now - timedelta(hours=1)).isoformat(),
@@ -105,22 +105,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
             self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
         self.assertEqual(state["btc_direction_signal_window"], existing)
 
-    def test_btc_direction_window_opens_only_for_three_hours_after_report(self):
+    def test_btc_direction_window_opens_only_for_five_hours_after_report(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         state = {"btc_direction_signal_window": {
             "direction": "bullish",
             "started_at": "2026-12-21T11:00:00+00:00",
-            "expires_at": "2026-12-21T14:00:00+00:00",
+            "expires_at": "2026-12-21T16:00:00+00:00",
         }}
         active = _btc_direction_window_status(state, now)
         self.assertTrue(active["active"])
         self.assertEqual(active["direction"], "bullish")
-        self.assertEqual(active["remaining_seconds"], 7200)
+        self.assertEqual(active["remaining_seconds"], 14400)
         expired = _btc_direction_window_status(
-            state, datetime(2026, 12, 21, 14, 0, tzinfo=timezone.utc)
+            state, datetime(2026, 12, 21, 16, 0, tzinfo=timezone.utc)
         )
         self.assertFalse(expired["active"])
-        self.assertEqual(expired["reason"], "three_hour_direction_window_expired")
+        self.assertEqual(expired["reason"], "five_hour_direction_window_expired")
 
     def test_btc_direction_window_is_closed_without_a_reported_direction_flip(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
