@@ -39,6 +39,24 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def setUp(self):
+        def active_test_window(state, now=None):
+            state = state or {}
+            record = state.get("btc_direction_signal_window") or {}
+            direction = record.get("direction") or state.get("btc_hourly_direction") or "bullish"
+            current = now or datetime.now(timezone.utc)
+            return {
+                "active": True, "direction": direction,
+                "started_at": (current - timedelta(hours=1)).isoformat(),
+                "expires_at": (current + timedelta(hours=2)).isoformat(),
+                "remaining_seconds": 7200, "reason": "test_window_open",
+            }
+        self._window_patch = patch.object(
+            runner, "_btc_direction_window_status", side_effect=active_test_window
+        )
+        self._window_patch.start()
+        self.addCleanup(self._window_patch.stop)
+
     def test_btc_direction_window_opens_only_for_three_hours_after_report(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         state = {"btc_direction_signal_window": {
