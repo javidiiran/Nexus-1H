@@ -159,11 +159,10 @@ def _btc_report_stage(frame: dict[str, Any]) -> str:
            or frame.get("trend_lifecycle_stage"))
     normalized = {
         "developing": "ابتدای روند", "early": "ابتدای روند", "early_trend": "ابتدای روند",
-        "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "mid": "میانه روند",
-        "late_or_extended": "انتهای روند/کشیده", "late": "انتهای روند/کشیده",
-        "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
-        "transition": "گذار / بدون روند معتبر", "mixed": "مختلط / بدون روند غالب",
-        "strong_trend": "روند قدرتمند",
+        "persistent": "میانهٔ روند", "middle": "میانهٔ روند", "mid": "میانهٔ روند",
+        "late_or_extended": "انتهای روند", "late": "انتهای روند",
+        "range_or_choppy": "رنج", "range": "رنج", "neutral": "رنج",
+        "transition": "رنج", "mixed": "رنج", "strong_trend": "میانهٔ روند",
     }
     if raw in normalized:
         return normalized[raw]
@@ -171,7 +170,7 @@ def _btc_report_stage(frame: dict[str, Any]) -> str:
         value = frame.get(key)
         if isinstance(value, str) and value:
             return value
-    return "نامشخص"
+    return "رنج"
 
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
@@ -436,7 +435,14 @@ def build_entry_report(
         side = "خرید (BUY)" if plan.get("side") == "long" else "فروش (SELL)" if plan.get("side") == "short" else "بدون جهت"
         lines.append("")
         lines.append(f"{index}) {format_asset_summary(plan, six_tf)}")
-        lines.append(f"جهت برنامه: {side} | وضعیت: {status_labels.get(status, 'در حال پایش')}")
+        signal_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
+            plan.get("direction"), "خنثی"
+        )
+        lines.append(
+            f"جهت سیگنال: {signal_direction} ({side}) | "
+            f"جهت مجاز BTC: {hourly_direction} | مرحله روند BTC: {_btc_report_stage(btc_hourly)}"
+        )
+        lines.append(f"وضعیت: {status_labels.get(status, 'در حال پایش')}")
         planned_entry = plan.get("planned_entry", plan.get("entry"))
         zone = plan.get("planned_entry_zone") or plan.get("entry_zone") or {}
         if isinstance(planned_entry, (int, float)):
