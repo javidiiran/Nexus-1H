@@ -144,7 +144,7 @@ def _macd_color_transition_filter(
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
-        "lookback_closed_candles": lookback_bars, "color_transition": None,
+        "lookback_closed_candles": lookback_bars, "color_transition": None, "score": 0,
         "trigger_candle_time_ms": None, "histogram": None,
         "histogram_previous": None, "checks": {},
     }
