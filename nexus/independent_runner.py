@@ -319,8 +319,8 @@ def _telegram_inline_keyboard() -> dict[str, Any]:
     """Keep the scanner controls attached to automatic alerts and final signals."""
     return {"inline_keyboard": [
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
-        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
@@ -1112,7 +1112,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # Candidate lists have no duplicate-symbol filter and are not blocked by
     # prior signal history. The one-hour guard runs only at final signal issuance.
     # Engine 2 owns the score and ranking. Keep its full eligible pool only for
-    # persistence/refill; never sort by Engine 3 entry triggers; 15m/30m are secondary confluence only.
+    # persistence/refill; Engine 3 only confirms the ordered MACD histogram color transitions.
     raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
@@ -1583,8 +1583,9 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
         f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
-        f"حجم تریگر 15M: {volume_15m_text}",
-        f"حجم 5M: {volume_5m_text}",
+        f"تغییر رنگ MACD 15M: {((event.get('15m_trigger') or {}).get('color_transition') or 'نامشخص')}",
+        f"تغییر رنگ MACD 5M: {((event.get('5m_alignment') or {}).get('color_transition') or 'نامشخص')}",
+        f"تغییر رنگ MACD 1M: {((event.get('1m_macd_alignment') or {}).get('color_transition') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز نهایی BTC بر اساس جهت یک‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_1h_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_1h_stage', 'نامشخص')}",
     ]
@@ -2039,8 +2040,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         candidate.pop("expires_at", None)
         active_for_entry.append(candidate)
-    # Keep the complete Engine 2 handoff for planning/reporting. The active
-    # subset controls only whether a candidate may emit a new automatic signal.
+    # Keep the complete Engine 2 handoff for planning/reporting. No incumbent can bypass the daily top-ten admission gate.
     if not candidates:
         empty_state = {
             "schema_version": "nexus.engine3.state.v1",
