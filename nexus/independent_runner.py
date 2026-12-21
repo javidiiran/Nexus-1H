@@ -2127,8 +2127,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         candidate.pop("expires_at", None)
         active_for_entry.append(candidate)
-    # Keep the complete Engine 2 handoff for planning/reporting. No incumbent can bypass the daily top-ten admission gate.
-    if not candidates:
+    # A non-neutral, confirmed BTC 1H direction is the sole market-level
+    # prerequisite for list planning. The three-hour lifecycle window must
+    # never stop provisional entry calculations.
+    btc_direction = str(
+        document.get("btc_hourly_direction") or btc_gate.get("direction") or ""
+    ).strip().lower()
+    btc_directional = bool(btc_gate.get("active")) and btc_direction in ("bullish", "bearish")
+    # Keep the complete Engine 2 handoff for planning/reporting.
+    if not candidates or not btc_directional:
         empty_state = {
             "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
@@ -2146,11 +2153,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "btc_gate": btc_gate,
             "market_context": document.get("market_context") or {},
-            "candidate_count": 0, "setup_ready_count": 0,
-            "waiting_confirmation_count": 0, "planned_level_count": 0,
-            "signal_count": 0,
+            "candidate_count": 0, "paused_candidate_count": len(candidates),
+            "setup_ready_count": 0, "waiting_confirmation_count": 0,
+            "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
-            "plans": [], "reason": "no_active_engine2_candidates",
+            "plans": [],
+            "reason": ("no_active_engine2_candidates" if not candidates else "btc_1h_direction_neutral_or_unconfirmed"),
         }
         _save_engine3_status_if_due(
             empty_status, token, repository,
