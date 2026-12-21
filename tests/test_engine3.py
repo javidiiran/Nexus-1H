@@ -505,7 +505,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
              patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
              patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000}), \
+             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: ({"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000} if require_latest_dark else {"confirmed": False, "timeframe": timeframe})), \
              patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}), \
              patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "entry_basis": "calculated_structural_pullback_limit", "reason": "legacy setup ready"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
