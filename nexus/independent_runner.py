@@ -36,7 +36,6 @@ ENGINE1_STATE_PATH = "data/engine1_state.json"
 ENGINE2_PATH = "data/engine2_candidates.json"
 ENGINE2_FILTER_REPORT_PATH = "data/engine2_filter_report.json"
 ENGINE3_STATE_PATH = "data/engine3_state.json"
-ENGINE3_SIGNAL_WINDOW_OVERRIDE_PATH = "data/engine3_signal_window_override.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_PENDING_DELIVERY_PATH = "data/engine3_pending_signal_deliveries.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
@@ -2109,10 +2108,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         return
     handoff_btc_direction = str(document.get("btc_hourly_direction") or
                                 (document.get("btc_gate") or {}).get("direction") or "").lower()
-    signal_window_override, _ = load_json(
-        ENGINE3_SIGNAL_WINDOW_OVERRIDE_PATH, token, repository, default={}
-    )
-    signal_window_override = signal_window_override if isinstance(signal_window_override, dict) else {}
     direction_window = _btc_direction_window_status({
         "btc_direction_signal_window": document.get("btc_direction_window"),
         "btc_hourly_direction": handoff_btc_direction,
@@ -2129,6 +2124,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
+    signal_window_override = state.get("signal_window_override") or {}
+    signal_window_override = signal_window_override if isinstance(signal_window_override, dict) else {}
     previous_state_document = json.loads(json.dumps(state))
     resolved = state.get("resolved_candidates") or {}
     if isinstance(resolved, list):
@@ -2206,6 +2203,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "candidate_windows": candidate_windows,
+            "signal_window_override": signal_window_override,
         }
         _save_engine3_state_if_changed(
             empty_state, previous_state_document, token, repository,
@@ -2345,6 +2343,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     current_state_document = {
         "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved, "candidate_windows": candidate_windows,
+        "signal_window_override": signal_window_override,
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
