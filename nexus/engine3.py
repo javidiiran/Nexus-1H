@@ -865,12 +865,10 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
-        "trigger": trigger15.get("trigger_type") or "15m_momentum_or_smc_trigger",
-        "15m_smc_breakout": trigger15.get("smc_15m_breakout"),
-        "15m_macd_line_signal_cross": trigger15.get("macd_line_signal_cross"),
-        "5m_macd_line_signal_cross": align5.get("macd_line_signal_cross"),
-        "volume_ratio_15m": trigger15.get("volume_ratio"),
-        "volume_ratio_5m": align5.get("volume_ratio"),
+        "trigger": "15m_macd_histogram_color_transition",
+        "15m_macd_color_transition": trigger15.get("color_transition"),
+        "5m_macd_color_transition": align5.get("color_transition"),
+        "1m_macd_color_transition": macd1.get("color_transition"),
         "15m_trigger": trigger15, "5m_alignment": align5,
         "1m_macd_alignment": macd1, "1m_trend_alignment": macd1,
         "entry_setup_confirmed": False,
@@ -915,20 +913,20 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
             "reason": "روند چهارساعته ارز هم‌جهت با جهت سیگنال نیست؛ تأیید ورود متوقف است.",
         })
     elif not trigger15["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
-                       "reason": "منتظر وقوع تریگر ۱۵ دقیقه‌ای؛ حد ضرر و اهداف صرفاً اطلاعات برنامه‌ریزی هستند."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
+                       "reason": "در انتظار تغییر رنگ میله‌های MACD در ۵ کندل بسته‌شده اخیر ۱۵ دقیقه با شرط خط صفر و رنگ مخصوص جهت."})
     elif not align5["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_trigger",
-                       "reason": "تریگر ۱۵ دقیقه رخ داده؛ در انتظار هم‌جهتی ۵ دقیقه در مهلت سبد یک‌ساعته."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_color_transition",
+                       "reason": "فیلتر MACD پانزده‌دقیقه پاس شده؛ فقط تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۵ دقیقه بررسی می‌شود."})
     elif not macd1["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_trend_alignment",
-                       "reason": "تریگرهای ۱۵ و ۵ دقیقه کامل‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_color_transition",
+                       "reason": "فیلترهای ۱۵ و ۵ دقیقه قفل شده‌اند؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر یک‌دقیقه."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت یک‌ساعته BTC باقی است."})
+                       "reason": "تغییر رنگ MACD در زنجیره ۱۵M، سپس ۵M و سپس ۱M تأیید شده است؛ کنترل نهایی جهت یک‌ساعته BTC باقی است."})
 
-    # The rolling 15M trigger -> 5M trigger -> 1M directional sequence is
+    # The ordered 15M -> 5M -> 1M MACD histogram color-transition sequence is
     # the sole technical entry confirmation. Do not run or require the legacy
     # setup planner here: its separate volume and limit-touch gates duplicated
     # older entry rules and could veto a valid current trigger sequence.
@@ -952,26 +950,26 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_15m_trigger",
-            "reason": "در انتظار وقوع تریگر ۱۵ دقیقه همراه با حرکت هم‌جهت در هفت کندل بسته‌شده اخیر.",
+            "reason": "در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۱۵ دقیقه با شرط خط صفر.",
         })
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_5m_trigger",
-            "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار هم‌جهتی ۵ دقیقه در هفت کندل بسته‌شده اخیر.",
+            "reason": "فیلتر ۱۵ دقیقه پاس شده؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۵ دقیقه.",
         })
     elif not macd1.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_1m_trend_alignment",
-            "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
+            "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس شده‌اند؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر یک‌دقیقه.",
         })
     else:
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_final_btc_gate",
             "plan_status": "technical_conditions_confirmed_waiting_btc",
-            "reason": "تریگرهای ۱۵ و ۵ دقیقه و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت BTC باقی است.",
+            "reason": "زنجیره تغییر رنگ MACD در ۱۵M، ۵M و ۱M کامل شده است؛ کنترل نهایی جهت BTC باقی است.",
         })
     return result
 
