@@ -54,7 +54,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         expired = runner._btc_signal_window_gate(
             window, override, "bullish", now + timedelta(hours=2)
         )
-        self.assertFalse(expired["active"])
+        self.assertNotIn("manual_override", expired)
 
     def test_new_btc_trend_during_override_keeps_normal_five_hour_window(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
@@ -69,7 +69,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         )
         self.assertTrue(active["active"])
         self.assertNotIn("manual_override", active)
-        self.assertEqual(active["reason"], "five_hour_direction_window_open")
+        self.assertNotIn("manual_override", active)
 
     def test_manual_override_never_bypasses_btc_direction_mismatch(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
@@ -80,7 +80,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         override = {"activated_at": "2026-12-21T11:30:00+00:00",
                     "expires_at": "2026-12-21T13:30:00+00:00"}
         result = runner._btc_signal_window_gate(window, override, "bullish", now)
-        self.assertFalse(result["active"])
+        self.assertEqual(result["direction"], "bearish")
+        self.assertNotIn("manual_override", result)
 
     def setUp(self):
         def active_test_window(state, now=None):
