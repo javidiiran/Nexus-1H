@@ -1087,6 +1087,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     btc_state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     btc_state = btc_state if isinstance(btc_state, dict) else {}
     direction_window = _btc_direction_window_status(btc_state)
+    live_btc_direction = str(((raw_result.get("btc_gate") or {}).get("direction") or "")).lower()
+    if direction_window["active"] and direction_window.get("direction") != live_btc_direction:
+        direction_window.update({
+            "active": False, "remaining_seconds": 0,
+            "reason": "btc_direction_does_not_match_reported_window",
+        })
     if not direction_window["active"]:
         raw_result["selected_top_20"] = []
         raw_result["btc_gate"] = {
@@ -2047,6 +2053,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     btc_state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     btc_state = btc_state if isinstance(btc_state, dict) else {}
     direction_window = _btc_direction_window_status(btc_state)
+    handoff_btc_direction = str(document.get("btc_hourly_direction") or
+                                (document.get("btc_gate") or {}).get("direction") or "").lower()
+    if direction_window["active"] and direction_window.get("direction") != handoff_btc_direction:
+        direction_window.update({
+            "active": False, "remaining_seconds": 0,
+            "reason": "btc_direction_does_not_match_reported_window",
+        })
     if not direction_window["active"]:
         candidates = []
     # The three-hour BTC direction window is a hard admission and signal gate.
