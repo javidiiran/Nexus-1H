@@ -949,19 +949,19 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     elif not trigger15.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_15m_trigger",
+            "signal_gate_status": "waiting_for_15m_macd_color_transition",
             "reason": "در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۱۵ دقیقه با شرط خط صفر.",
         })
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_5m_trigger",
+            "signal_gate_status": "waiting_for_5m_macd_color_transition",
             "reason": "فیلتر ۱۵ دقیقه پاس شده؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۵ دقیقه.",
         })
     elif not macd1.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_1m_trend_alignment",
+            "signal_gate_status": "waiting_for_1m_macd_color_transition",
             "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس شده‌اند؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر یک‌دقیقه.",
         })
     else:
