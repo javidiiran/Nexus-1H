@@ -145,7 +145,7 @@ def parse_time(value: str | None) -> datetime | None:
         return None
 
 
-BTC_DIRECTION_WINDOW_SECONDS = 3 * 60 * 60
+BTC_DIRECTION_WINDOW_SECONDS = 5 * 60 * 60
 
 
 def _btc_direction_window_status(
@@ -2470,6 +2470,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["plan_status"] = "three_technical_confirmations_and_btc_1h_alignment"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
+        signal_window = document.get("btc_direction_window") or {}
+        signal_issued_at = utc_now()
+        signal_window_started_at = parse_time(signal_window.get("started_at"))
+        signal_window_elapsed_seconds = (
+            max(0, int((signal_issued_at - signal_window_started_at).total_seconds()))
+            if signal_window_started_at is not None else None
+        )
+        plan["btc_direction_current"] = direction
+        plan["btc_direction_previous"] = signal_window.get("previous_direction")
+        plan["btc_signal_window_elapsed_seconds"] = signal_window_elapsed_seconds
+        plan["btc_signal_window_started_at"] = signal_window.get("started_at")
         event = {
             "signal_id": signal_id,
             "candidate_id": candidate_id,
@@ -2485,8 +2496,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
             "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {},
-            "signal_at": utc_now().isoformat(),
-            "signal_at_tehran": utc_now().astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
+            "signal_at": signal_issued_at.isoformat(),
+            "signal_at_tehran": signal_issued_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
+            "btc_direction_current": direction,
+            "btc_direction_previous": signal_window.get("previous_direction"),
+            "btc_signal_window_elapsed_seconds": signal_window_elapsed_seconds,
+            "btc_signal_window_started_at": signal_window.get("started_at"),
             "live_price": live_price,
             "entry_price": geometry["entry_price"],
             "entry_zone": plan.get("entry_zone"),
