@@ -678,12 +678,8 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         "producer": "engine1",
         "independent_cycle_id": str(uuid.uuid4()),
     }
-    save_json(
-        ENGINE1_PATH, context, token, repository,
-        "Publish latest independent NEXUS Engine 1 market snapshot", compress=True,
-    )
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
-    # It does not participate in Engine 2 admission or Engine 3 signal decisions.
+    # The reported direction flip opens the three-hour list/signal window.
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
@@ -699,6 +695,12 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     })
     save_json(ENGINE1_STATE_PATH, state, token, repository,
               "Persist independent NEXUS BTC 1H lifecycle report state")
+    context["btc_direction_window"] = _btc_direction_window_status(state)
+    save_json(
+        ENGINE1_PATH, context, token, repository,
+        "Publish latest independent NEXUS Engine 1 market snapshot and BTC direction window",
+        compress=True,
+    )
     force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
     if _dispatch_engine2_refill(
         token, repository, force_reselect=force_reselect,
@@ -1084,9 +1086,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         raw_result = TrendIntelligenceEngine().run(context)
         raw_result["futures_fallback"] = fallback
 
-    btc_state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
-    btc_state = btc_state if isinstance(btc_state, dict) else {}
-    direction_window = _btc_direction_window_status(btc_state)
+    direction_window = _btc_direction_window_status({
+        "btc_direction_signal_window": context.get("btc_direction_window")
+    })
     live_btc_direction = str(((raw_result.get("btc_gate") or {}).get("direction") or "")).lower()
     if direction_window["active"] and direction_window.get("direction") != live_btc_direction:
         direction_window.update({
@@ -2050,11 +2052,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidates": len(candidates),
         }, ensure_ascii=False), flush=True)
         return
-    btc_state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
-    btc_state = btc_state if isinstance(btc_state, dict) else {}
-    direction_window = _btc_direction_window_status(btc_state)
     handoff_btc_direction = str(document.get("btc_hourly_direction") or
                                 (document.get("btc_gate") or {}).get("direction") or "").lower()
+    direction_window = _btc_direction_window_status({
+        "btc_direction_signal_window": document.get("btc_direction_window"),
+        "btc_hourly_direction": handoff_btc_direction,
+    })
     if direction_window["active"] and direction_window.get("direction") != handoff_btc_direction:
         direction_window.update({
             "active": False, "remaining_seconds": 0,
@@ -2422,10 +2425,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # The three technical confirmations are complete. BTC 1H direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
-        latest_btc_state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
-        latest_window = _btc_direction_window_status(
-            latest_btc_state if isinstance(latest_btc_state, dict) else {}
-        )
+        latest_window = _btc_direction_window_status({
+            "btc_direction_signal_window": document.get("btc_direction_window"),
+            "btc_hourly_direction": handoff_btc_direction,
+        })
         if not latest_window["active"] or latest_window.get("direction") != direction:
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "btc_three_hour_direction_window_closed"
