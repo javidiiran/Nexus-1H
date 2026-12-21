@@ -89,7 +89,7 @@ def _classify_level_position(
     candles: list[dict[str, Any]], price: float, direction: str,
     zone_low: float, zone_high: float, atr: float,
 ) -> dict[str, Any]:
-    """Allow the level box and an early aligned departure; reject wrong-side, late and correcting moves."""
+    """Require price to remain inside the permitted 1H support/resistance box."""
     if direction not in ("bullish", "bearish") or atr <= 0 or zone_high <= zone_low:
         return {"eligible": False, "state": "unknown", "reason": "invalid_level_geometry"}
     if direction == "bullish" and price < zone_low:
@@ -146,16 +146,10 @@ def _classify_level_position(
         last_counter_directional or
         (counter_move_atr >= MAX_COUNTER_MOVE_ATR and not last_directional)
     ))
-    if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
-        state, reason, eligible = "overextended", "price_too_far_beyond_1h_level", False
+    if outside_favorable_edge:
+        state, reason, eligible = "outside_allowed_level_box", "price_outside_1h_level_zone", False
     elif counter_correction:
         state, reason, eligible = "counter_correction", "directional_departure_already_correcting", False
-    elif extension > 0 and not moving_toward:
-        state, reason, eligible = "weak_departure", "favorable_exit_without_directional_start", False
-    elif extension > 0:
-        closed_beyond = (end_close > zone_high if direction == "bullish" else end_close < zone_low)
-        state = "early_directional_exit" if closed_beyond else "initial_directional_move"
-        reason, eligible = None, True
     elif moving_toward:
         state, reason, eligible = "inside_box_directional_start", None, True
     else:
@@ -303,12 +297,7 @@ def _approx_volume_profile(candles: list[dict[str, Any]], bins_count: int = 48) 
 
 
 def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Discover 1H supply/demand areas from repeated price interaction, without pivot confirmation.
-
-    Engine 2 owns location discovery only. Pivot confirmation and entry timing
-    are deliberately deferred to Engine 3. Candidates qualify only inside
-    the box or during an early aligned departure no farther than 0.75 ATR.
-    """
+    """Discover valid 1H support/resistance boxes; price must currently be inside the box."""
     if direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "btc_1h_direction_unavailable"}
     candles = _hourly_candles(asset)
@@ -426,8 +415,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         fib_dist = abs(level - fib) / atr if fib is not None else None
         fib_score = 7.0 * _clamp(1.0 - fib_dist / 0.9) if fib_dist is not None else 0.0
 
-        # Keep the level itself and only a fresh, directionally-starting departure.
-        # Wrong-side breaks, weak exits, counter-corrections and >0.75 ATR extensions are rejected.
+        # Hard admission rule: the current price must be inside this exact support/resistance box.
         position = _classify_level_position(candles, price, direction, low_box, high_box, atr)
         if not position.get("eligible"):
             rejected_position_reasons.append(position.get("reason") or "invalid_level_position")
@@ -584,7 +572,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False, btc_timing: dict[str, Any] | None = None,
                  direction_override: str | None = None) -> dict[str, Any]:
-    """Rank BTC-aligned 1H support/resistance zones near the level or in an early directional departure."""
+    """Score only assets whose current price is inside a valid BTC-aligned 1H level box."""
     symbol = str(asset.get("symbol") or "UNKNOWN").upper()
     direction = direction_override if _directional(direction_override) else "unknown"
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
@@ -625,8 +613,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         rejects.append(zone.get("reason") or "no_1h_price_area")
 
 
-    # Location is a hard admission requirement; closed 1H turn evidence
-    # contributes to ranking so the discovery remains score-based, not brittle.
+    # A qualified zone is a hard admission requirement; no outside-zone candidate may rank.
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {}, "4h": {},
     }
@@ -791,20 +778,19 @@ class TrendIntelligenceEngine:
                    ((direction == "bullish" and value > 0) or
                     (direction == "bearish" and value < 0))]
         daily_ordered = sorted(aligned, key=lambda item: abs(item[1]), reverse=True)
-        daily_shortlist = daily_ordered[:MAX_CANDIDATES]
-        daily_leaders = {key for key, _ in daily_shortlist}
-        daily_rank = {key: index for index, (key, _) in enumerate(daily_shortlist, 1)}
-        daily_top10_keys = {key for key, _ in daily_shortlist[:10]}
-        # Strict order: first form the same-direction daily top-10 universe;
-        # only then calculate each shortlisted asset's technical/overall score.
-        scoring_assets = {key: available_assets[key] for key in daily_leaders}
+        daily_rank = {key: index for index, (key, _) in enumerate(daily_ordered, 1)}
+        daily_top10_keys = {key for key, _ in daily_ordered[:10]}
+        # Evaluate the full valid market universe first. The support/resistance
+        # zone is a hard eligibility gate; daily movement is ranking only.
+        scoring_assets = available_assets
         volumes = [_number((value.get("derivatives") or {}).get("quote_volume_24h"))
                    for value in scoring_assets.values()]
         max_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
 
         evaluations = []
         for key, asset in scoring_assets.items():
-            item = _asset_score(asset, max_volume, True, direction_override=direction)
+            item = _asset_score(asset, max_volume, key in daily_top10_keys,
+                                direction_override=direction)
             item["source_key"] = str(key)
             item["btc_direction"] = direction
             item["daily_mover_rank"] = daily_rank.get(key)
@@ -813,35 +799,27 @@ class TrendIntelligenceEngine:
         for key, asset in assets.items():
             if key not in scoring_assets:
                 valid_data = key in available_assets
-                skip_reasons = (["outside_directional_daily_top10"] if valid_data else
-                                list(btc_gate.get("rejection_reasons") or ["asset_data_unavailable"]))
+                skip_reasons = (["asset_data_unavailable"] if not valid_data and gate_active else
+                                list(btc_gate.get("rejection_reasons") or ["btc_1h_gate_closed"]))
                 evaluations.append({
                     "symbol": str((asset or {}).get("symbol") or key).upper(),
                     "source_key": str(key), "direction": direction or "unknown",
-                    "phase": "outside_daily_top10" if valid_data else "skipped_by_btc_1h_gate",
+                    "phase": "skipped_by_btc_regime_gate" if not gate_active else "invalid_asset_data",
                     "score": None, "eligible": False, "evaluation_status": "not_scored",
                     "rejection_reasons": skip_reasons,
                     "evidence": [], "daily": {}, "hourly": {}, "quote_volume_24h": None,
                 })
         eligible = [x for x in evaluations if x.get("eligible") is True]
-        daily_top = set(id(x) for x in sorted(
-            eligible, key=lambda x: float((x.get("components") or {}).get("daily_adx_er", 0.0)), reverse=True)[:10])
+        # Ranking is strictly: aligned 24h return first, overall score second.
+        # Top-10 and ADX/ER flags remain diagnostic only and never alter rank or score.
         for item in eligible:
             item["daily_mover_top10_aligned"] = bool(item.get("daily_mover_top10_aligned"))
-            item["daily_adx_er_top10"] = id(item) in daily_top
-            item["priority_bonus"] = (5.0 if item["daily_mover_top10_aligned"] else 0.0) + (
-                3.0 if item["daily_adx_er_top10"] else 0.0)
+            item["daily_adx_er_top10"] = False
+            item["priority_bonus"] = 0.0
             item["score_before_priority_bonus"] = item["score"]
-            item["score"] = round(min(100.0, item["score"]+item["priority_bonus"]), 2)
-        # Once the daily top-10 universe is fixed, rank candidates by their
-        # complete directional score; daily rank is only a final tie-breaker.
         eligible.sort(key=lambda x: (
-            x.get("score", 0.0),
-            (x.get("components") or {}).get("daily_adx_er", 0.0),
-            (x.get("components") or {}).get("multi_timeframe_adx_er_smoothness", 0.0),
-            (x.get("components") or {}).get("zone_quality", 0.0),
-            x.get("quote_volume_24h") or 0.0,
-            -(x.get("daily_mover_rank") or 999),
+            float((x.get("components") or {}).get("aligned_24h_return_pct") or 0.0),
+            float(x.get("score") or 0.0),
         ), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
@@ -876,16 +854,14 @@ class TrendIntelligenceEngine:
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["permitted_direction_daily_top_10_shortlist",
-                                     "complete_directional_score_per_shortlisted_asset",
-                                     "remaining_1H_level_and_trend_eligibility",
-                                     "daily_6h_1h_ADX_ER_smoothness", "closed_1h_turn_confirmation",
-                                     "zone_quality", "liquidity"],
+                "ranking_priority": ["hard_1h_support_resistance_zone_eligibility",
+                                     "aligned_daily_return_24h_desc",
+                                     "overall_score_desc"],
                 "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
                                   "hourly_adx_er": 12, "zone_quality": 25,
                                   "turn_confirmation": 20, "4h_confluence": 8,
                                   "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. New admission requires price inside/near the 1H level or in a fresh aligned departure capped at 0.75 ATR, plus matching asset 1H/4H directions. Convergent fatigue blocks at score >=60 with at least two independent evidence groups; reversal votes are diagnostic and cannot independently block. Unknown fatigue data fails closed. a closed 1H turn is a ranking feature. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
+                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Admission requires the current price to be inside the valid 1H support box for BUY or resistance box for SELL, plus matching asset 1H/4H directions and the existing fatigue/data gates. Only admitted candidates are ranked by aligned 24h return, then overall score. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
             },
             "universe_count": len(assets), "scored_count": len(scoring_assets),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -893,7 +869,7 @@ class TrendIntelligenceEngine:
                 "scored_count": len(scoring_assets), "eligible_count": len(eligible),
                 "rejection_counts": rejection_counts, "zone_rejection_counts": zone_rejections,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "The universe is first restricted to the top 10 daily movers in the permitted direction; candidates failing technical eligibility are removed and the list may contain fewer than 10.",
+                "selection_note": "All valid assets are evaluated; candidates outside the permitted 1H support/resistance box or failing other hard eligibility gates are rejected before ranking. Eligible assets are ranked by aligned 24h return, then overall score.",
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "daily_leader_review": {
