@@ -19,7 +19,6 @@ from nexus.independent_runner import (
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
-    _btc_direction_window_status,
     _publish_btc_lifecycle_transition,
     _btc_three_state,
     _btc_summary,
@@ -68,124 +67,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(summary["hourly_context"]["1h_adx14"], 22.0)
 
 
-    def test_manual_two_hour_override_bypasses_expired_window_only_until_expiry(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        window = {"btc_direction_signal_window": {
-            "direction": "bullish", "started_at": "2026-12-21T06:00:00+00:00",
-            "expires_at": "2026-12-21T11:00:00+00:00",
-        }}
-        override = {"activated_at": "2026-12-21T11:30:00+00:00",
-                    "expires_at": "2026-12-21T13:30:00+00:00",
-                    "activation_btc_direction": "bullish",
-                    "activation_window_started_at": "2026-12-21T06:00:00+00:00"}
-        active = runner._btc_signal_window_gate(window, override, "bullish", now)
-        self.assertTrue(active["active"])
-        self.assertTrue(active["manual_override"])
-        expired = runner._btc_signal_window_gate(
-            window, override, "bullish", now + timedelta(hours=2)
-        )
-        self.assertNotIn("manual_override", expired)
-
-    def test_same_direction_new_five_hour_window_cancels_override_immediately(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        window = {"btc_direction_signal_window": {
-            "direction": "bullish", "started_at": "2026-12-21T11:45:00+00:00",
-            "expires_at": "2026-12-21T16:45:00+00:00",
-        }, "btc_hourly_direction": "bullish"}
-        override = {"activated_at": "2026-12-21T11:00:00+00:00",
-                    "expires_at": "2026-12-21T13:00:00+00:00",
-                    "activation_btc_direction": "bullish",
-                    "activation_window_started_at": None}
-        result = runner._btc_signal_window_gate(window, override, "bullish", now)
-        self.assertTrue(result["active"])
-        self.assertTrue(result["manual_override_cancelled"])
-        self.assertEqual(result["cancel_reason"], "new_five_hour_window_started")
-
-    def test_btc_direction_reversal_cancels_override_without_new_window(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        window = {"btc_direction_signal_window": {
-            "direction": "bullish", "started_at": "2026-12-21T10:00:00+00:00",
-            "expires_at": "2026-12-21T15:00:00+00:00",
-        }, "btc_hourly_direction": "bearish"}
-        override = {"activated_at": "2026-12-21T11:00:00+00:00",
-                    "expires_at": "2026-12-21T13:00:00+00:00",
-                    "activation_btc_direction": "bullish",
-                    "activation_window_started_at": "2026-12-21T10:00:00+00:00"}
-        result = runner._btc_signal_window_gate(window, override, "bearish", now)
-        self.assertTrue(result["manual_override_cancelled"])
-        self.assertEqual(result["cancel_reason"], "btc_direction_reversed")
-
-    def test_cancelled_override_cannot_reactivate(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        window = {"btc_direction_signal_window": {
-            "direction": "bullish", "started_at": "2026-12-21T10:00:00+00:00",
-            "expires_at": "2026-12-21T15:00:00+00:00",
-        }, "btc_hourly_direction": "bullish"}
-        override = {"activated_at": "2026-12-21T11:00:00+00:00",
-                    "expires_at": "2026-12-21T13:00:00+00:00",
-                    "activation_btc_direction": "bullish",
-                    "activation_window_started_at": "2026-12-21T10:00:00+00:00",
-                    "cancelled_at": "2026-12-21T11:50:00+00:00"}
-        result = runner._btc_signal_window_gate(window, override, "bullish", now)
-        self.assertNotIn("manual_override", result)
-
-    def setUp(self):
-        def active_test_window(state, now=None):
-            state = state or {}
-            record = state.get("btc_direction_signal_window") or {}
-            direction = record.get("direction") or state.get("btc_hourly_direction") or "bullish"
-            current = now or datetime.now(timezone.utc)
-            return {
-                "active": True, "direction": direction,
-                "started_at": (current - timedelta(hours=1)).isoformat(),
-                "expires_at": (current + timedelta(hours=2)).isoformat(),
-                "remaining_seconds": 7200, "reason": "test_window_open",
-            }
-        self._window_patch = patch.object(
-            runner, "_btc_direction_window_status", side_effect=active_test_window
-        )
-        self._window_patch.start()
-        self.addCleanup(self._window_patch.stop)
-
-    def test_same_direction_late_to_early_transition_opens_new_five_hour_window(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        state = {"btc_lifecycle_1h_direction": "bullish",
-                 "btc_lifecycle_1h_stage_key": "bullish:late"}
-        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
-            "status": "ok", "direction": "bullish", "stage": "early"}}}}}
-        with patch.object(runner, "utc_now", return_value=now), patch.object(
-            runner, "send_telegram", return_value=True
-        ) as send:
-            self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
-        window = state["btc_direction_signal_window"]
-        self.assertEqual(window["direction"], "bullish")
-        self.assertEqual(window["trigger"], "reported_btc_1h_new_trend_start")
-        self.assertEqual(window["started_at"], now.isoformat())
-        self.assertEqual(window["expires_at"], (now + timedelta(hours=5)).isoformat())
-        self.assertIn("فقط پنج ساعت", send.call_args.args[0])
-
-    def test_direction_flip_opens_window_even_if_new_stage_is_middle(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        state = {"btc_lifecycle_1h_direction": "bearish",
-                 "btc_lifecycle_1h_stage_key": "bearish:late"}
-        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
-            "status": "ok", "direction": "bullish", "stage": "middle"}}}}}
-        with patch.object(runner, "utc_now", return_value=now), patch.object(
-            runner, "send_telegram", return_value=True
-        ):
-            self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
-        self.assertEqual(state["btc_direction_signal_window"]["direction"], "bullish")
-        self.assertEqual(state["btc_direction_signal_window"]["trigger"], "reported_btc_1h_direction_flip")
-
     def test_neutral_to_bullish_middle_reports_current_stage_not_start_stage(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         state = {
             "btc_lifecycle_1h_direction": "neutral",
             "btc_lifecycle_1h_stage_key": None,
-            "btc_direction_signal_window": {
-                "direction": "neutral", "started_at": None, "expires_at": None,
-                "trigger": "btc_direction_became_neutral",
-            },
         }
         context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
             "status": "ok", "direction": "bullish", "stage": "middle",
@@ -199,63 +85,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         report = send.call_args.args[0]
         self.assertIn("مرحله فعلی روند جدید: ادامه", report)
         self.assertNotIn("مرحله آغازین جهت جدید", report)
-        self.assertNotIn("مهلت صدور سیگنال فقط پنج ساعت", report)
+        self.assertNotIn("پنج ساعت", report)
         self.assertEqual(state["btc_lifecycle_1h_stage_key"], "bullish:middle")
-        self.assertEqual(state["btc_direction_signal_window"]["direction"], "neutral")
-
-    def test_middle_to_late_does_not_reopen_or_extend_five_hour_window(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        existing = {"direction": "bullish",
-                    "started_at": (now - timedelta(hours=1)).isoformat(),
-                    "expires_at": (now + timedelta(hours=2)).isoformat(),
-                    "trigger": "reported_btc_1h_new_trend_start"}
-        state = {"btc_lifecycle_1h_direction": "bullish",
-                 "btc_lifecycle_1h_stage_key": "bullish:middle",
-                 "btc_direction_signal_window": existing.copy()}
-        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
-            "status": "ok", "direction": "bullish", "stage": "late"}}}}}
-        with patch.object(runner, "utc_now", return_value=now), patch.object(
-            runner, "send_telegram", return_value=True
-        ):
-            self.assertTrue(_publish_btc_lifecycle_transition(context, state, "token", "owner/repo"))
-        self.assertEqual(state["btc_direction_signal_window"], existing)
-
-    def test_btc_direction_window_opens_only_for_five_hours_after_report(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        state = {"btc_direction_signal_window": {
-            "direction": "bullish",
-            "started_at": "2026-12-21T11:00:00+00:00",
-            "expires_at": "2026-12-21T16:00:00+00:00",
-        }}
-        active = _btc_direction_window_status(state, now)
-        self.assertTrue(active["active"])
-        self.assertEqual(active["direction"], "bullish")
-        self.assertEqual(active["remaining_seconds"], 14400)
-        expired = _btc_direction_window_status(
-            state, datetime(2026, 12, 21, 16, 0, tzinfo=timezone.utc)
-        )
-        self.assertFalse(expired["active"])
-        self.assertEqual(expired["reason"], "five_hour_direction_window_expired")
-
-    def test_existing_three_hour_window_is_extended_to_five_hours_from_original_start(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        legacy = {"btc_direction_signal_window": {
-            "direction": "bullish",
-            "started_at": "2026-12-21T11:00:00+00:00",
-            "expires_at": "2026-12-21T14:00:00+00:00",
-        }}
-        active = _btc_direction_window_status(legacy, now)
-        self.assertTrue(active["active"])
-        self.assertEqual(active["expires_at"], "2026-12-21T16:00:00+00:00")
-        self.assertEqual(active["remaining_seconds"], 14400)
-
-    def test_btc_direction_window_is_closed_without_a_reported_direction_flip(self):
-        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-        self.assertFalse(_btc_direction_window_status({}, now)["active"])
-        neutral = {"btc_direction_signal_window": {
-            "direction": "neutral", "started_at": None, "expires_at": None,
-        }}
-        self.assertFalse(_btc_direction_window_status(neutral, now)["active"])
+        self.assertNotIn("btc_direction_signal_window", state)
 
     def test_engine3_status_writer_skips_clock_and_price_only_changes(self):
         old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
