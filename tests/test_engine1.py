@@ -13,9 +13,9 @@ class EngineOneTests(unittest.TestCase):
 
     def test_three_market_states_require_btc_confirmation(self):
         bull = {"status":"ok","direction":"bullish","trend_score":75,
-                "dmi_adx14":{"adx":30}}
+                "adx14":30}
         bear = {"status":"ok","direction":"bearish","trend_score":-75,
-                "dmi_adx14":{"adx":30}}
+                "adx14":30}
         bull4 = {"status":"ok","direction":"bullish"}
         bear4 = {"status":"ok","direction":"bearish"}
         self.assertEqual(_classify_market_state(65, 20, bull, bull4), "strong_bullish")
