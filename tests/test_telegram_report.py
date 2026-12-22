@@ -254,17 +254,15 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("هدف ساختاری معتبر هنوز پیدا نشده", report)
         self.assertIn("مقاومت/حمایت ساختاری معتبر در سمت معامله هنوز شناسایی نشده است.", report)
 
-    def test_final_signal_report_starts_with_btc_window_elapsed_and_direction_transition(self):
+    def test_final_signal_report_shows_current_btc_direction_without_signal_window_timer(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 1,
             "plans": [{
                 "symbol": "PF_FINALUSD", "side": "short", "direction": "bearish",
                 "status": "setup_ready", "signal_gate_status": "three_technical_confirmations_and_btc_1h_alignment",
-                "btc_direction_current": "bearish", "btc_direction_previous": "bullish",
-                "btc_signal_window_elapsed_seconds": 8100,
+                "btc_direction_current": "bearish",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
-        self.assertTrue(report.startswith("⏱ زمان سپری‌شده از شروع پنجره مجاز سیگنال: 2 ساعت و 15 دقیقه"))
-        self.assertIn("جهت قبلی BTC: صعودی ← جهت فعلی BTC: نزولی", report)
-
+        self.assertTrue(report.startswith("جهت فعلی BTC هنگام صدور سیگنال: نزولی"))
+        self.assertNotIn("پنجره", report)
     def test_final_signal_is_not_reported_as_waiting_for_setup(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "plans": [{
