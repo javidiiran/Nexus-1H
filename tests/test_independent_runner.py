@@ -1069,7 +1069,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "evidence_group_count": 0,
         }
         with patch("nexus.independent_runner._closed_candles", side_effect=[closed_1h, closed_4h]):
-            with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
+            with patch("nexus.fatigue_guard.evaluate_hourly_fatigue", return_value=fatigue_result):
                 with patch("nexus.btc_regime.analyze_btc_market_regime", return_value=regime):
                     return _btc_final_signal_gate(client, direction)
 
