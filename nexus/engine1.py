@@ -13,6 +13,7 @@ import os
 
 from .market_data import KrakenPublicClient
 from .technical_ratings import fetch_technical_ratings
+from .fatigue_guard import evaluate_hourly_fatigue
 
 SCHEMA_VERSION = "nexus.engine1.context.v3"
 BTC_SYMBOL = "PF_XBTUSD"
@@ -778,6 +779,9 @@ class MarketIntelligenceEngine:
         btc_state["regime_analysis"] = btc_regime
         btc_regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
         btc_scan_direction = btc_regime_1h.get("direction")
+        btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(
+            btc1, btc_scan_direction
+        )
         swing_scan_symbols = []
         # BTC 1H direction alone controls discovery; lifecycle stage is report-only.
         if btc_scan_direction in ("bullish", "bearish"):
@@ -921,7 +925,7 @@ class MarketIntelligenceEngine:
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
                     "instruction":"Use btc.regime_analysis.timeframes.1h as the sole BTC direction permission: bullish allows BUY only, bearish allows SELL only; lifecycle stage is report-only and never blocks discovery or final signals. Missing/stale BTC 1H data or a neutral direction closes the gate. Each asset must independently have its own 1H and 4H trend aligned with the permitted BTC 1H direction, a live price inside its own 1H support/resistance box, and no directional 1H convergent fatigue block. Closed 1H turn evidence (price action, RSI, MACD histogram and CMF) contributes to ranking, not a second BTC gate or a brittle hard filter. Daily/1H ADX-ER, aligned 24h change, 1H turn and zone quality rank eligible assets. Engine 2 excludes 15M/30M from discovery; Engine 3 owns 15M trigger, 5M trigger and 1M directional alignment.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
-                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active Engine 2 candidate, re-fetch fresh 1H/15M/5M/1M candles and live ticker data. Require the asset's 1H/4H direction to remain aligned with its candidate and recheck BTC 1H direction before issuing a final signal; BTC 1H lifecycle stage is informational at both admission and final signal gates. Require the closed 15M trigger, then 5M alignment and 1M directional trend confirmation, plus valid live entry geometry."}
+                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active Engine 2 candidate, re-fetch fresh 1H/15M/5M/1M candles and live ticker data. Require the asset's 1H/4H direction to remain aligned with its candidate and recheck BTC 1H direction and directional fatigue before issuing a final signal; BTC 1H lifecycle stage is informational at both admission and final signal gates. Require the closed 15M trigger, then 5M alignment and 1M directional trend confirmation, plus valid live entry geometry."}
             },
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
