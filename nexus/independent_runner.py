@@ -2404,7 +2404,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         signal_issued_at = utc_now()
         plan["btc_direction_current"] = handoff_btc_direction
-        plan["btc_signal_window_started_at"] = signal_window.get("started_at")
         event = {
             "signal_id": signal_id,
             "candidate_id": candidate_id,
