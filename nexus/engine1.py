@@ -578,8 +578,8 @@ def _daily_trend_profile(candles: list[dict]) -> dict[str, Any]:
     }
 
 def _classify_market_state(bull_pct: float, bear_pct: float, btc_1h: dict, btc_4h: dict) -> str:
-    """Return only the three supported states; insufficient confirmation means range."""
-    btc_adx = ((btc_1h.get("dmi_adx14") or {}).get("adx") or 0.0)
+    """Classify market breadth using the authoritative Model B BTC timeframe outputs."""
+    btc_adx = btc_1h.get("adx14") or 0.0
     score = btc_1h.get("trend_score") or 0
     if (bull_pct >= 60 and btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
             and btc_1h.get("direction") == "bullish" and btc_4h.get("direction") == "bullish"
@@ -687,49 +687,6 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
     return base
 
 
-def _btc_1h_lifecycle_stage(item: dict[str, Any], last_price: float | None = None) -> dict[str, Any]:
-    """Classify BTC 1H lifecycle using trend, momentum, structure and exhaustion evidence."""
-    if item.get("status") != "ok":
-        return {"trend_lifecycle_stage": "unknown", "trend_lifecycle_stage_fa": "نامشخص"}
-    direction = item.get("direction")
-    if direction not in ("bullish", "bearish"):
-        return {"trend_lifecycle_stage": "transition", "trend_lifecycle_stage_fa": "گذار / بدون روند معتبر"}
-    sign = 1 if direction == "bullish" else -1
-    score = float(item.get("trend_score") or 0) * sign
-    dmi, ema = item.get("dmi_adx14") or {}, item.get("ema") or {}
-    adx = dmi.get("adx")
-    ema_aligned = ((ema.get("ema20") or 0) > (ema.get("ema50") or 0)) if sign > 0 else ((ema.get("ema20") or 0) < (ema.get("ema50") or 0))
-    macd = item.get("macd_12_26_9") or {}
-    hist, prev_hist = macd.get("histogram"), macd.get("histogram_previous")
-    macd_aligned = hist is not None and hist * sign > 0
-    macd_fading = hist is not None and prev_hist is not None and hist * sign < prev_hist * sign
-    rsi = item.get("rsi14")
-    momentum = item.get("momentum_pct") or {}
-    mom_aligned = momentum.get("6bar") is not None and momentum["6bar"] * sign > 0
-    structure = item.get("structure") or {}
-    breakout_aligned = structure.get("breakout") == ("up" if sign > 0 else "down")
-    breakout_opposite = structure.get("breakout") == ("down" if sign > 0 else "up")
-    atr, ema20 = item.get("atr14"), ema.get("ema20")
-    extension = abs(last_price - ema20) / atr if last_price and ema20 and atr else None
-    rsi_extreme = rsi is not None and (rsi >= 70 if sign > 0 else rsi <= 30)
-    exhaustion = ((extension is not None and extension >= 2.2 and rsi_extreme and macd_fading)
-                  or (breakout_opposite and rsi_extreme and macd_fading)
-                  or (adx is not None and adx >= 38 and rsi_extreme and macd_fading))
-    if exhaustion:
-        stage, fa = "late", "انتهای روند"
-    elif score >= 35 and ema_aligned and mom_aligned and macd_aligned and (breakout_aligned or (adx is not None and 18 <= adx < 28)):
-        stage, fa = "early", "ابتدای روند"
-    elif score >= 40 and ema_aligned and mom_aligned and adx is not None and adx >= 20:
-        stage, fa = "middle", "وسط روند"
-    else:
-        stage, fa = "transition", "گذار / روند ضعیف یا نامطمئن"
-    return {"trend_lifecycle_stage": stage, "trend_lifecycle_stage_fa": fa,
-            "trend_lifecycle_evidence": {"adx14": adx, "ema20_50_aligned": bool(ema_aligned),
-                "macd_aligned": bool(macd_aligned), "macd_fading": bool(macd_fading),
-                "rsi14": rsi, "extension_from_ema20_atr": extension,
-                "structure_breakout": structure.get("breakout")}}
-
-
 class MarketIntelligenceEngine:
     def __init__(self, client: KrakenPublicClient | None = None):
         self.client = client or KrakenPublicClient()
@@ -831,17 +788,16 @@ class MarketIntelligenceEngine:
                 }
                 asset["timeframes"]["15m"] = unavailable
                 asset["timeframes"]["30m"] = dict(unavailable)
-        # The 1H BTC regime computed above is authoritative for the directional scan gate.
-        # Legacy timeframe metrics remain as auxiliary market-breadth/report context.
-        btc_1h = btc_state["timeframes"].get("1h", {})
-        btc_1h.update(_btc_1h_lifecycle_stage(btc_1h, btc_state.get("last_closed_price")))
-        regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
-        if regime_1h.get("status") == "ok":
-            # Lifecycle metadata is upgraded, but legacy direction/score remain unchanged.
-            btc_1h["trend_lifecycle_stage"] = regime_1h.get("stage")
-            btc_1h["trend_lifecycle_stage_fa"] = regime_1h.get("stage_fa")
-            btc_1h["trend_confidence"] = regime_1h.get("confidence")
-            btc_1h["trend_strength_fa"] = regime_1h.get("trend_strength_fa")
+        # Model B is the sole BTC direction and lifecycle source on both BTC timeframes.
+        # Replace the legacy _snapshot direction outputs rather than mixing two classifiers.
+        regime_frames = btc_regime.get("timeframes") or {}
+        regime_1h = regime_frames.get("1h") or {}
+        regime_4h = regime_frames.get("4h") or {}
+        btc_state["timeframes"]["1h"] = dict(regime_1h)
+        btc_state["timeframes"]["4h"] = dict(regime_4h)
+        btc_state["direction_source"] = "Model_B_only"
+        btc_1h = btc_state["timeframes"]["1h"]
+        btc_4h = btc_state["timeframes"]["4h"]
         btc_state["smc_15m_latest_box"] = {"status": "unavailable", "side": None, "color_fa": "نامشخص"}
         if hasattr(self.client, "get_many_15m"):
             try:
@@ -864,7 +820,7 @@ class MarketIntelligenceEngine:
                 btc_state["smc_15m_latest_box"].update(status="fetch_error")
         btc_1h = btc_state["timeframes"].get("1h", {})
         btc_4h = btc_state["timeframes"].get("4h", {})
-        btc_adx = ((btc_1h.get("dmi_adx14") or {}).get("adx") or 0.0)
+        btc_adx = btc_1h.get("adx14") or 0.0
         btc_score = btc_1h.get("trend_score") or 0
         btc_confirms_bullish = (
             btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
