@@ -1903,6 +1903,8 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         if now_ms - int(closed_1h[-1].get("time") or 0) > 2 * 3600 * 1000:
             return {"allowed": False, "reason": "btc_1h_data_stale", "checked_at": checked_at}
         from .btc_regime import analyze_btc_market_regime
+        from .fatigue_guard import evaluate_hourly_fatigue
+        fatigue = evaluate_hourly_fatigue(closed_1h, direction)
         regime = analyze_btc_market_regime(
             closed_1h, closed_4h, previous_accepted_direction=direction
         )
@@ -1911,11 +1913,21 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         stage = hourly.get("stage", "unknown")
         # As before, the final gate checks direction only; lifecycle stage is
         # informational here because the candidate has already passed admission.
-        allowed = regime.get("status") == "ok" and hourly.get("status") == "ok" and btc_direction == direction
-        reason = ("btc_1h_direction_confirmed" if allowed else
-                  "btc_1h_direction_changed_or_unconfirmed")
+        direction_confirmed = (
+            regime.get("status") == "ok" and hourly.get("status") == "ok"
+            and btc_direction == direction
+        )
+        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
+        allowed = direction_confirmed and fatigue_ok
+        reason = (
+            "btc_1h_directional_fatigue_data_unavailable" if fatigue.get("status") == "unknown"
+            else "btc_1h_directional_fatigue_blocked" if fatigue.get("blocked")
+            else "btc_1h_direction_confirmed" if direction_confirmed
+            else "btc_1h_direction_changed_or_unconfirmed"
+        )
         return {"allowed": allowed, "reason": reason, "btc_1h_direction": btc_direction,
-                "btc_1h_stage": stage, "checked_at": checked_at}
+                "btc_1h_stage": stage, "hourly_fatigue_guard": fatigue,
+                "checked_at": checked_at}
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}", "checked_at": checked_at}
 
