@@ -549,19 +549,25 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     frames = btc.get("timeframes") or {}
     h1 = frames.get("1h") or {}
     h4 = frames.get("4h") or {}
+    regime_frames = (btc.get("regime_analysis") or {}).get("timeframes") or {}
+    regime_1h = regime_frames.get("1h") or {}
+    regime_4h = regime_frames.get("4h") or {}
     return {
         "direction": effective_direction or "unknown", "direction_fa": direction_fa,
         "stage": effective_stage or "unknown", "stage_fa": stage_fa,
         "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1h",
+        # The regime classifier is the authoritative BTC direction source for
+        # Engine 2. Keep the persisted hourly context on that same source;
+        # legacy indicator profiles remain fallback-only.
         "hourly_context": {
-            "1h_direction": h1.get("direction", "unknown"),
-            "1h_stage": h1.get("trend_lifecycle_stage_fa", h1.get("trend_stage", "نامشخص")),
-            "1h_trend_score": h1.get("trend_score"),
-            "1h_adx14": (h1.get("dmi_adx14") or {}).get("adx"),
-            "4h_direction": h4.get("direction", "unknown"),
-            "4h_stage": h4.get("trend_lifecycle_stage_fa", h4.get("trend_stage", "نامشخص")),
-            "4h_trend_score": h4.get("trend_score"),
-            "4h_adx14": (h4.get("dmi_adx14") or {}).get("adx"),
+            "1h_direction": regime_1h.get("direction") or h1.get("direction", "unknown"),
+            "1h_stage": regime_1h.get("stage_fa") or h1.get("trend_lifecycle_stage_fa", h1.get("trend_stage", "نامشخص")),
+            "1h_trend_score": regime_1h.get("trend_score") if regime_1h.get("trend_score") is not None else h1.get("trend_score"),
+            "1h_adx14": regime_1h.get("adx14") if regime_1h.get("adx14") is not None else (h1.get("dmi_adx14") or {}).get("adx"),
+            "4h_direction": regime_4h.get("direction") or h4.get("direction", "unknown"),
+            "4h_stage": regime_4h.get("stage_fa") or h4.get("trend_lifecycle_stage_fa", h4.get("trend_stage", "نامشخص")),
+            "4h_trend_score": regime_4h.get("trend_score") if regime_4h.get("trend_score") is not None else h4.get("trend_score"),
+            "4h_adx14": regime_4h.get("adx14") if regime_4h.get("adx14") is not None else (h4.get("dmi_adx14") or {}).get("adx"),
         },
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in gate.get("rejection_reasons") or []],
