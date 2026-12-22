@@ -175,33 +175,6 @@ def _timestamp_age_seconds(value: str | None) -> float | None:
         return None
 
 
-def _btc_direction_window_open(
-    window: dict[str, Any] | None, expected_direction: str | None,
-    current_direction: str | None = None, now: datetime | None = None,
-) -> bool:
-    """Revalidate the five-hour BTC flip window at the moment a Telegram report is requested."""
-    record = window if isinstance(window, dict) else {}
-    direction = str(record.get("direction") or "").strip().lower()
-    started = record.get("started_at")
-    expires = record.get("expires_at")
-    if direction not in ("bullish", "bearish") or direction != str(expected_direction or "").lower():
-        return False
-    if current_direction is not None and direction != str(current_direction).lower():
-        return False
-    try:
-        start_at = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
-        end_at = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
-        if start_at.tzinfo is None:
-            start_at = start_at.replace(tzinfo=timezone.utc)
-        if end_at.tzinfo is None:
-            end_at = end_at.replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError):
-        return False
-    checked_at = now or datetime.now(timezone.utc)
-    checked_at = checked_at.astimezone(timezone.utc)
-    return start_at.astimezone(timezone.utc) <= checked_at < end_at.astimezone(timezone.utc)
-
-
 def _tehran_signal_time_and_age(value: str | None) -> tuple[str, str]:
     age = _timestamp_age_seconds(value)
     if age is None:
@@ -370,8 +343,7 @@ def send_top20_candidates() -> None:
     btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate_open = bool(gate.get("active"))
-    # The list remains available throughout a confirmed BTC 1H directional
-    # regime. The five-hour window is reserved exclusively for final signals.
+    # The list remains available throughout a confirmed BTC 1H directional regime.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_hourly_direction != permitted_direction:
         send_report(
             "📊 NEXUS FUTURES | لیست ارزها\n"
@@ -542,8 +514,7 @@ def send_entry_points_report() -> None:
     btc_profile = ((btc_for_window.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_tf_fallback = (btc_for_window.get("timeframes") or {}).get("1h") or {}
     current_btc_direction = btc_profile.get("direction") or btc_tf_fallback.get("direction")
-    # Provisional entry plans remain visible while BTC 1H is directional;
-    # only final signal issuance is subject to the five-hour window.
+    # Entry plans and final signals remain available while BTC 1H direction is valid.
     permitted_direction = gate.get("direction")
     if (not gate.get("active")
             or permitted_direction not in ("bullish", "bearish")
@@ -839,66 +810,6 @@ def clear_final_signal_archive() -> int:
     raise RuntimeError("پاک‌سازی آرشیو به‌دلیل تغییر هم‌زمان فایل انجام نشد؛ دوباره تلاش کنید.")
 
 
-def activate_closed_signal_window() -> dict[str, Any]:
-    """Persist a two-hour manual bypass of the five-hour lifecycle window."""
-    if not GITHUB_TOKEN:
-        raise RuntimeError("توکن GitHub برای ثبت موقت پنجره سیگنال در دسترس نیست.")
-    path = "data/engine3_state.json"
-    url = f"{GITHUB_API}/repos/{REPO}/contents/{path}"
-    headers = {
-        "Authorization": f"Bearer {GITHUB_TOKEN}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    activated_at = datetime.now(timezone.utc)
-    expires_at = activated_at + timedelta(hours=2)
-    engine2_snapshot = github_read_json("data/engine2_candidates.json")
-    btc_window = engine2_snapshot.get("btc_direction_window") or {}
-    document = {
-        "schema_version": "nexus.engine3.signal_window_override.v1",
-        "activated_at": activated_at.isoformat(),
-        "expires_at": expires_at.isoformat(),
-        "duration_seconds": 7200,
-        "activation_btc_direction": str(engine2_snapshot.get("btc_hourly_direction") or "").strip().lower() or None,
-        "activation_window_started_at": btc_window.get("started_at"),
-        "reason": "telegram_manual_closed_window_button",
-    }
-    for attempt in range(6):
-        current = requests.get(url, headers=headers, params={"ref": "main"}, timeout=TIMEOUT)
-        current.raise_for_status()
-        payload = current.json()
-        sha = payload.get("sha")
-        encoded = "".join(str(payload.get("content") or "").split())
-        if not encoded and sha:
-            blob = github_get(f"/repos/{REPO}/git/blobs/{sha}")
-            encoded = "".join(str(blob.get("content") or "").split())
-        state = json.loads(base64.b64decode(encoded).decode("utf-8")) if encoded else {}
-        if isinstance(state, dict) and state.get("_nexus_storage_encoding") == "gzip+base64":
-            state = json.loads(gzip.decompress(
-                base64.b64decode(state.get("data") or "", validate=True)
-            ).decode("utf-8"))
-        if not isinstance(state, dict):
-            state = {}
-        state["signal_window_override"] = document
-        body = {
-            "message": "Activate two-hour NEXUS Engine 3 closed-window signal search",
-            "content": base64.b64encode(
-                json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            ).decode("ascii"),
-            "branch": "main",
-            "sha": sha,
-        }
-        saved = requests.put(url, headers=headers, json=body, timeout=TIMEOUT)
-        if saved.status_code in (409, 422) and attempt < 5:
-            time.sleep(0.5 * (attempt + 1))
-            continue
-        saved.raise_for_status()
-        if not (saved.json().get("content") or {}).get("sha"):
-            raise RuntimeError("GitHub ثبت پنجره موقت را تأیید نکرد.")
-        return document
-    raise RuntimeError("ثبت پنجره موقت به‌دلیل تغییر هم‌زمان فایل انجام نشد؛ دوباره تلاش کنید.")
-
-
 def trigger_full_scan() -> None:
     # Engine 1 is a long-lived 10-minute publisher. Dispatching another Engine 1
     # run queues behind that session, so the existing Market Scan button must
@@ -982,19 +893,6 @@ def handle_update(update: dict[str, Any]) -> bool:
             send_market_report()
         elif action == "current_assets":
             send_current_assets_report()
-        elif action == "closed_signal_window":
-            override = activate_closed_signal_window()
-            expires = datetime.fromisoformat(override["expires_at"]).astimezone(ZoneInfo("Asia/Tehran"))
-            telegram("sendMessage", {
-                "chat_id": CHAT_ID,
-                "text": (
-                    "🔓 سیگنال‌یابی با پنجره بسته فعال شد. فیلتر زمانی پنج‌ساعته تا دو ساعت غیرفعال است؛ "
-                    "سه تأیید تکنیکال و تأیید زنده جهت BTC همچنان الزامی‌اند. "
-                    f"پایان مهلت: {expires.strftime('%Y-%m-%d %H:%M:%S')} (تهران). "
-                    "اگر در این فاصله تغییر جهت جدید BTC ثبت شود، پنجره عادی پنج‌ساعته از زمان همان تغییر آغاز می‌شود و مستقل از پایان این مهلت ادامه خواهد داشت."
-                ),
-                "reply_markup": keyboard(),
-            })
         elif action == "full_scan":
             telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد."})
             trigger_full_scan()
@@ -1047,7 +945,6 @@ def handle_update(update: dict[str, Any]) -> bool:
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
-        [{"text": "🔓 سیگنال‌یابی با پنجره بسته (۲ ساعت)", "callback_data": "closed_signal_window"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
