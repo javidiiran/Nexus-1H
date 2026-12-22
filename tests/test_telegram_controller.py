@@ -56,72 +56,10 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
 
 
-    def test_btc_status_button_is_btc_only_and_menu_has_closed_window_control(self):
-        rows = keyboard()["inline_keyboard"]
-        self.assertEqual(rows[0][0]["text"], "₿ گزارش وضعیت فعلی بیت‌کوین")
-        self.assertEqual(rows[1][0]["callback_data"], "closed_signal_window")
-        snapshot = {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "btc": {"daily_trend": {"direction": "bearish"},
-                    "timeframes": {"1h": {"direction": "bearish"}}},
-            "assets": {"PF_XAUTUSD": {"last_price": 2500}},
-            "leaders": [{"symbol": "PF_TESTUSD"}],
-        }
-        with patch("telegram_controller._load_engine1_snapshot", return_value=snapshot), patch(
-            "telegram_controller.send_report"
-        ) as send:
-            send_current_assets_report()
-        report = send.call_args.args[0]
-        self.assertIn("گزارش وضعیت فعلی بیت‌کوین", report)
-        self.assertIn("PF_XBTUSD", report)
-        self.assertNotIn("PF_XAUTUSD", report)
-        self.assertNotIn("PF_TESTUSD", report)
-
-    @patch("telegram_controller.requests.put")
-    @patch("telegram_controller.requests.get")
-    def test_closed_signal_window_activation_persists_exact_two_hours(self, get, put):
-        get.return_value.status_code = 200
-        existing_state = {"schema_version": "nexus.engine3.state.v1",
-                          "resolved_candidates": {"old": {"reason": "signal_issued"}},
-                          "candidate_windows": {"keep": {"symbol": "PF_KEEPUSD"}}}
-        get.return_value.json.return_value = {
-            "sha": "state-sha",
-            "content": base64.b64encode(json.dumps(existing_state).encode()).decode(),
-        }
-        put.return_value.status_code = 200
-        put.return_value.json.return_value = {"content": {"sha": "saved-blob"}}
-        with patch("telegram_controller.GITHUB_TOKEN", "token"), patch(
-            "telegram_controller.REPO", "owner/repo"
-        ):
-            override = __import__("telegram_controller").activate_closed_signal_window()
-        start = datetime.fromisoformat(override["activated_at"])
-        end = datetime.fromisoformat(override["expires_at"])
-        self.assertEqual((end - start).total_seconds(), 7200)
-        stored = json.loads(base64.b64decode(put.call_args.kwargs["json"]["content"]))
-        self.assertEqual(stored["signal_window_override"]["duration_seconds"], 7200)
-        self.assertIn("resolved_candidates", stored)
-        self.assertIn("candidate_windows", stored)
-        self.assertIn("/contents/data/engine3_state.json", get.call_args.args[0])
-
-    @patch("telegram_controller.telegram")
-    @patch("telegram_controller.activate_closed_signal_window")
-    def test_closed_signal_window_button_activates_and_reports_expiry(self, activate, tg):
-        activate.return_value = {
-            "activated_at": datetime.now(timezone.utc).isoformat(),
-            "expires_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
-        }
-        update = {"callback_query": {"id": "q-window", "data": "closed_signal_window",
-                  "message": {"chat": {"id": 123}}}}
-        with patch("telegram_controller.CHAT_ID", "123"):
-            self.assertTrue(handle_update(update))
-        activate.assert_called_once_with()
-        self.assertTrue(any("دو ساعت" in call.args[1].get("text", "")
-                            for call in tg.call_args_list if call.args[0] == "sendMessage"))
-
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["current_assets", "closed_signal_window", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"])
+                         ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.clear_final_signal_archive")
