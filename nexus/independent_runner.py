@@ -2001,7 +2001,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
-    state.pop("signal_window_override", None)
     previous_state_document = json.loads(json.dumps(state))
     resolved = state.get("resolved_candidates") or {}
     if isinstance(resolved, list):
@@ -2014,8 +2013,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     now = utc_now()
     now_ts = now.timestamp()
     # Engine 3 is strictly scoped to the current Engine 2 handoff.
-    # Removed assets are pruned immediately, while a still-listed candidate
-    # keeps only its one-hour 15M confirmation state (never a five-hour TTL).
+    # Removed assets are pruned immediately; still-listed candidates retain
+    # only their one-hour 15M confirmation state.
     merged_candidates = []
     for incoming in candidates:
         candidate = dict(incoming)
