@@ -2391,7 +2391,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             )
             continue
         # Entry geometry is diagnostic only: a formed setup with all technical
-        # confirmations and the BTC window/gate passed must issue a signal even
+        # confirmations and both asset/BTC fatigue plus direction gates passed must issue a signal even
         # when a protective stop or structural target cannot be calculated.
         geometry = _final_signal_geometry(plan, live_price, direction)
         plan["live_entry_geometry"] = geometry
