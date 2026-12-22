@@ -790,8 +790,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "triggered-outside-top20",
             "symbol": "PF_TRIGGERUSD", "direction": "bearish",
             "score": 55.0, "hourly": {"four_hour_direction": "bearish"},
-            # The ordinary five-hour window has already expired, but
-            # this later 15M trigger has its own one-hour confirmation window.
+            # The candidate is retained only while it remains in the current
+            # Engine 2 handoff; its 15M trigger has its own one-hour confirmation window.
             "first_seen_at": (now - timedelta(hours=6)).isoformat(),
             "expires_at": now.timestamp() - 60 * 60,
         }
@@ -1480,7 +1480,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
-    def test_empty_new_engine2_list_keeps_existing_engine3_asset_until_its_own_five_hour_deadline(
+    def test_empty_new_engine2_list_prunes_previous_engine3_candidate(
         self, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc)
