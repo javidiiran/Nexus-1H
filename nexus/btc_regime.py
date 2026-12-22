@@ -361,11 +361,63 @@ def _classify_timeframe(candles: list[dict], higher_direction: str | None = None
     }
 
 
-def analyze_btc_market_regime(candles_1h: list[dict], candles_4h: list[dict]) -> dict[str, Any]:
+
+
+def _independent_direction_confirmation(info: dict[str, Any], proposed: str) -> bool:
+    """Require a structural vote and at least one independent technical-family vote."""
+    sign = 1 if proposed == "bullish" else -1 if proposed == "bearish" else 0
+    if not sign:
+        return False
+    structure = 1 if info.get("structure_direction") == "bullish" else (-1 if info.get("structure_direction") == "bearish" else 0)
+    breakout = 1 if info.get("structure_breakout") == "bullish" else (-1 if info.get("structure_breakout") == "bearish" else 0)
+    slope = info.get("ema20_slope_atr_6bars") or 0
+    ema = 1 if slope > 0.025 else -1 if slope < -0.025 else 0
+    plus_di, minus_di = info.get("plus_di14") or 0, info.get("minus_di14") or 0
+    adx = info.get("adx14") or 0
+    dmi = 1 if plus_di > minus_di + 2 and adx >= 16 else (-1 if minus_di > plus_di + 2 and adx >= 16 else 0)
+    st = 1 if info.get("supertrend_direction") == "bullish" else (-1 if info.get("supertrend_direction") == "bearish" else 0)
+    return (structure == sign or breakout == sign) and any(vote == sign for vote in (ema, dmi, st))
+
+
+def _apply_direction_confidence_gate(info: dict[str, Any], previous_accepted: str | None = None) -> dict[str, Any]:
+    """Model B: confidence>=50 is necessary, never sufficient, for a direction flip."""
+    candidate = info.get("direction", "neutral")
+    previous = previous_accepted if previous_accepted in ("bullish", "bearish") else "neutral"
+    confidence = info.get("confidence")
+    confirmation = _independent_direction_confirmation(info, candidate)
+    if candidate == "neutral":
+        accepted, reason = "neutral", "candidate_neutral"
+    elif candidate == previous:
+        accepted, reason = previous, "direction_maintained"
+    elif confidence is not None and confidence >= 50 and confirmation:
+        accepted, reason = candidate, "confidence_and_independent_confirmation"
+    else:
+        accepted = previous
+        reason = "confidence_below_50" if confidence is None or confidence < 50 else "independent_confirmation_missing"
+    result = dict(info)
+    result["candidate_direction"] = candidate
+    result["direction"] = accepted
+    result["direction_fa"] = "صعودی" if accepted == "bullish" else "نزولی" if accepted == "bearish" else "خنثی"
+    result["direction_gate"] = {
+        "model": "B_confidence50_plus_independent_confirmation",
+        "minimum_confidence_for_flip": 50,
+        "confidence_is_necessary_not_sufficient": True,
+        "previous_accepted_direction": previous,
+        "candidate_direction": candidate,
+        "independent_confirmation": confirmation,
+        "accepted_direction": accepted,
+        "reason": reason,
+    }
+    return result
+
+
+def analyze_btc_market_regime(candles_1h: list[dict], candles_4h: list[dict], previous_accepted_direction: str | None = None) -> dict[str, Any]:
     """Return BTC 1H lifecycle plus independent 4H background; closed candles only."""
     four_hour = _classify_timeframe(candles_4h)
     higher_direction = four_hour.get("direction")
     one_hour = _classify_timeframe(candles_1h, higher_direction)
+    if one_hour.get("status") == "ok":
+        one_hour = _apply_direction_confidence_gate(one_hour, previous_accepted_direction)
     one_hour["last_closed_candle_time"] = candles_1h[-1].get("time") if candles_1h else None
     four_hour["last_closed_candle_time"] = candles_4h[-1].get("time") if candles_4h else None
     return {
