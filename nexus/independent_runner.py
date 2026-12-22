@@ -759,7 +759,10 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
 
 
 def run_engine1_cycle(token: str, repository: str) -> None:
-    context = MarketIntelligenceEngine().run()
+    state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
+    state = state if isinstance(state, dict) else {}
+    previous_btc_direction = state.get("btc_direction_gate_accepted")
+    context = MarketIntelligenceEngine().run(previous_btc_direction=previous_btc_direction)
     context["handoff_metadata"] = {
         "published_at": utc_now().isoformat(),
         "producer": "engine1",
@@ -768,13 +771,14 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
     # A direction flip or transition into the early stage opens the five-hour final-signal window.
     summary = _btc_summary(context)
-    state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
-    state = state if isinstance(state, dict) else {}
     try:
         _publish_btc_lifecycle_transition(context, state, token, repository)
     except Exception as exc:
         # Display-only BTC reporting must never interrupt Engine 1 publication or Engine 2 dispatch.
         print(f"BTC lifecycle reporting isolated: {type(exc).__name__}: {exc}", flush=True)
+    gate_info = (((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
+    if gate_info.get("direction") in ("bullish", "bearish", "neutral"):
+        state["btc_direction_gate_accepted"] = gate_info["direction"]
     state.update({
         "last_btc_summary": summary,
         "automatic_signal_reports_unchanged": True,
