@@ -1045,13 +1045,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("ATR", message)
         self.assertNotIn("محرک ورود:", message)
 
-    def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=1):
+    def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=1,
+                            fatigue_result=None):
         from unittest.mock import Mock
         client = Mock()
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         closed_1h = [
             {"time": now_ms - int(stale_hours * 3600 * 1000) - (89-i) * 3600 * 1000,
-             "close": 100.0, "high": 101.0, "low": 99.0}
+             "open": 100.0, "close": 100.0, "high": 101.0, "low": 99.0,
+             "volume": 1000.0}
             for i in range(90)
         ]
         closed_4h = [
@@ -1062,9 +1064,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
         client.get_candles.side_effect = [closed_1h, closed_4h]
         profile = profile or {"status": "ok", "direction": "bullish", "stage": "middle"}
         regime = {"status": "ok", "timeframes": {"1h": profile, "4h": {"status": "ok"}}}
+        fatigue_result = fatigue_result or {
+            "status": "healthy", "score": 0, "blocked": False,
+            "evidence_group_count": 0,
+        }
         with patch("nexus.independent_runner._closed_candles", side_effect=[closed_1h, closed_4h]):
-            with patch("nexus.btc_regime.analyze_btc_market_regime", return_value=regime):
-                return _btc_final_signal_gate(client, direction)
+            with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
+                with patch("nexus.btc_regime.analyze_btc_market_regime", return_value=regime):
+                    return _btc_final_signal_gate(client, direction)
 
     def test_btc_final_gate_uses_1h_direction_only_even_in_late_or_range_phase(self):
         result = self._run_btc_final_gate(direction="bullish")
@@ -1088,6 +1095,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "status": "ok", "direction": "neutral", "stage": "range",
         })
         self.assertFalse(neutral["allowed"])
+
+    def test_btc_final_gate_rejects_directional_fatigue(self):
+        result = self._run_btc_final_gate(fatigue_result={
+            "status": "blocked", "score": 70, "blocked": True,
+            "evidence_group_count": 3,
+        })
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_1h_directional_fatigue_blocked")
+        self.assertTrue(result["hourly_fatigue_guard"]["blocked"])
+
+    def test_btc_final_gate_fails_closed_when_fatigue_data_is_unknown(self):
+        result = self._run_btc_final_gate(fatigue_result={
+            "status": "unknown", "score": None, "blocked": False,
+        })
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_1h_directional_fatigue_data_unavailable")
 
     def test_btc_final_gate_rejects_stale_1h_data(self):
         result = self._run_btc_final_gate(stale_hours=72)
