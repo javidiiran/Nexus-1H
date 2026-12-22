@@ -647,7 +647,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         "independent_cycle_id": str(uuid.uuid4()),
     }
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
-    # A direction flip or transition into the early stage opens the five-hour final-signal window.
+    # Direction and stage changes are informational; no signal timer is opened.
     summary = _btc_summary(context)
     try:
         _publish_btc_lifecycle_transition(context, state, token, repository)
@@ -1069,7 +1069,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
     source_snapshot_at = parse_time(context.get("generated_at"))
     reconsiderable_reasons = {
-        "five_hour_engine3_entry_window_expired", "five_hour_entry_window_expired",
         "thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired",
         "btc_direction_changed", "swing_box_exit", "engine3_invalidated", "btc_final_direction_mismatch",
     }
@@ -2067,8 +2066,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate.pop("expires_at", None)
         active_for_entry.append(candidate)
     # A non-neutral, confirmed BTC 1H direction is the sole market-level
-    # prerequisite for list planning. The five-hour lifecycle window must
-    # never stop provisional entry calculations.
+    # prerequisite for list planning and final signal direction.
     btc_direction = str(
         document.get("btc_hourly_direction") or btc_gate.get("direction") or ""
     ).strip().lower()
