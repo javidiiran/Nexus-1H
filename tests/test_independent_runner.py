@@ -1373,7 +1373,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
-    def test_latest_engine2_handoff_removes_old_five_hour_and_trigger_baskets(
+    def test_latest_engine2_handoff_removes_old_candidate_and_trigger_baskets(
         self, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc)
@@ -1429,7 +1429,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
-    def test_reused_candidate_id_cannot_keep_old_symbol_five_hour_or_trigger_basket(
+    def test_reused_candidate_id_cannot_keep_old_symbol_or_trigger_basket(
         self, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc)
