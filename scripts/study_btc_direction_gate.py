@@ -8,6 +8,8 @@ from pathlib import Path
 
 import requests
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nexus.btc_regime import _classify_timeframe
 
 BASE = "https://futures.kraken.com/api/charts/v1/trade/PF_XBTUSD"
