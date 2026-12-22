@@ -13,7 +13,7 @@ from nexus.btc_regime import _classify_timeframe
 BASE = "https://futures.kraken.com/api/charts/v1/trade/PF_XBTUSD"
 NOW = int(time.time())
 LOOKBACK_DAYS = 30
-WARMUP_DAYS = 18
+WARMUP_DAYS = 42
 START = NOW - (LOOKBACK_DAYS + WARMUP_DAYS) * 86400
 OUT = Path("artifacts/btc-direction-gate-study")
 OUT.mkdir(parents=True, exist_ok=True)
