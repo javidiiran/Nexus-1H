@@ -640,7 +640,9 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
         if direction_changed:
             lines.append(f"تغییر جهت: {direction_map.get(previous_direction, 'نامشخص')} ← {direction_map[direction]}")
             if stage_fa:
-                lines.append(f"مرحله آغازین جهت جدید: {stage_fa}")
+                # This is the classifier's current stage, not necessarily the
+                # beginning of the newly detected direction.
+                lines.append(f"مرحله فعلی روند جدید: {stage_fa}")
         elif stage_changed:
             previous_stage = str(previous_stage_key).split(":", 1)[-1]
             lines.append(f"تغییر مرحله روند {direction_map[direction]}: {stage_map.get(previous_stage, 'نامشخص')} ← {stage_fa}")
