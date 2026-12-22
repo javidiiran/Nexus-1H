@@ -733,7 +733,7 @@ class MarketIntelligenceEngine:
     def __init__(self, client: KrakenPublicClient | None = None):
         self.client = client or KrakenPublicClient()
 
-    def run(self) -> dict[str, Any]:
+    def run(self, previous_btc_direction: str | None = None) -> dict[str, Any]:
         now_ms = int(datetime.now(timezone.utc).timestamp()*1000)
         tickers = self.client.get_perpetual_tickers()
         ticker_map = {str(t["symbol"]).upper(): t for t in tickers if t.get("symbol")}
@@ -774,7 +774,7 @@ class MarketIntelligenceEngine:
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
         from .btc_regime import analyze_btc_market_regime
-        btc_regime = analyze_btc_market_regime(btc1, btc4)
+        btc_regime = analyze_btc_market_regime(btc1, btc4, previous_btc_direction)
         btc_state["regime_analysis"] = btc_regime
         btc_regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
         btc_scan_direction = btc_regime_1h.get("direction")
