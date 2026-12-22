@@ -22,6 +22,7 @@ from nexus.independent_runner import (
     _btc_direction_window_status,
     _publish_btc_lifecycle_transition,
     _btc_three_state,
+    _btc_summary,
     _btc_regime_transition_changed,
     run_engine1_cycle,
     run_engine2_cycle,
@@ -40,6 +41,33 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_btc_summary_uses_the_same_authoritative_regime_as_the_scan_gate(self):
+        context = {"btc": {
+            "daily_trend": {"trend_stage": "developing"},
+            "regime_analysis": {"status": "ok", "timeframes": {
+                "1h": {"status": "ok", "direction": "bullish", "stage": "middle",
+                       "stage_fa": "میانهٔ روند", "trend_score": 42.5, "adx14": 22.0},
+                "4h": {"status": "ok", "direction": "bullish", "stage": "early",
+                       "stage_fa": "ابتدای روند", "trend_score": 55.0, "adx14": 28.0},
+            }},
+            "timeframes": {
+                "1h": {"direction": "bearish", "trend_stage": "late",
+                       "trend_score": -35, "dmi_adx14": {"adx": 27.0}},
+                "4h": {"direction": "bearish", "trend_stage": "developing",
+                       "trend_score": -45, "dmi_adx14": {"adx": 33.0}},
+            },
+        }}
+        gate = {"active": True, "direction": "bullish", "stage": "middle",
+                "stage_fa": "میانه روند", "rejection_reasons": []}
+        with patch.object(runner.TrendIntelligenceEngine, "_btc_gate", return_value=gate):
+            summary = _btc_summary(context)
+        self.assertEqual(summary["direction"], "bullish")
+        self.assertEqual(summary["hourly_context"]["1h_direction"], "bullish")
+        self.assertEqual(summary["hourly_context"]["4h_direction"], "bullish")
+        self.assertEqual(summary["hourly_context"]["1h_trend_score"], 42.5)
+        self.assertEqual(summary["hourly_context"]["1h_adx14"], 22.0)
+
+
     def test_manual_two_hour_override_bypasses_expired_window_only_until_expiry(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         window = {"btc_direction_signal_window": {
