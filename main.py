@@ -398,24 +398,11 @@ def build_entry_report(
         None,
     )
     if final_signal_plan:
-        previous_btc_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
-            final_signal_plan.get("btc_direction_previous"), "نامشخص"
-        )
         current_btc_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(
             final_signal_plan.get("btc_direction_current")
             or (final_signal_plan.get("btc_gate") or {}).get("direction"), hourly_direction
         )
-        elapsed_seconds = final_signal_plan.get("btc_signal_window_elapsed_seconds")
-        if isinstance(elapsed_seconds, (int, float)):
-            elapsed_minutes = int(elapsed_seconds) // 60
-            elapsed_text = f"{elapsed_minutes // 60} ساعت و {elapsed_minutes % 60} دقیقه"
-        else:
-            elapsed_text = "نامشخص"
-        lines.insert(
-            0,
-            f"⏱ زمان سپری‌شده از شروع پنجره مجاز سیگنال: {elapsed_text} | "
-            f"جهت قبلی BTC: {previous_btc_direction} ← جهت فعلی BTC: {current_btc_direction}"
-        )
+        lines.insert(0, f"جهت فعلی BTC هنگام صدور سیگنال: {current_btc_direction}")
     if not plans:
         lines.append("در آخرین snapshot موتور سوم برنامه‌ای برای نمایش وجود ندارد؛ وضعیت مجوز BTC و تازگی handoff موتور دوم را بررسی کنید.")
         return "\n".join(lines)
@@ -530,10 +517,6 @@ def build_entry_report(
             + ("فعال و هم‌جهت ✓" if checks.get("btc_direction_matches", signal_is_final) else
                "بسته/ناهم‌جهت ✗")
         )
-        if checks.get("candidate_seconds_remaining") is not None:
-            lines.append(
-                f"زمان باقی‌مانده پنجره ۵ ساعته: {int(checks['candidate_seconds_remaining'])} ثانیه"
-            )
         if plan.get("entry_status") == "live_market_entry_confirmed":
             lines.append(f"قیمت ورود نهایی بازار: {plan.get('live_entry_price', plan.get('entry'))}")
         if status == "insufficient_data":
