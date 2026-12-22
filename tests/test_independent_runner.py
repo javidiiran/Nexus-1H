@@ -149,6 +149,32 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(state["btc_direction_signal_window"]["direction"], "bullish")
         self.assertEqual(state["btc_direction_signal_window"]["trigger"], "reported_btc_1h_direction_flip")
 
+    def test_neutral_to_bullish_middle_reports_current_stage_not_start_stage(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        state = {
+            "btc_lifecycle_1h_direction": "neutral",
+            "btc_lifecycle_1h_stage_key": None,
+            "btc_direction_signal_window": {
+                "direction": "neutral", "started_at": None, "expires_at": None,
+                "trigger": "btc_direction_became_neutral",
+            },
+        }
+        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {
+            "status": "ok", "direction": "bullish", "stage": "middle",
+        }}}}}
+        with patch.object(runner, "utc_now", return_value=now), patch.object(
+            runner, "send_telegram", return_value=True
+        ) as send:
+            self.assertTrue(_publish_btc_lifecycle_transition(
+                context, state, "token", "owner/repo"
+            ))
+        report = send.call_args.args[0]
+        self.assertIn("مرحله فعلی روند جدید: ادامه", report)
+        self.assertNotIn("مرحله آغازین جهت جدید", report)
+        self.assertNotIn("مهلت صدور سیگنال فقط پنج ساعت", report)
+        self.assertEqual(state["btc_lifecycle_1h_stage_key"], "bullish:middle")
+        self.assertEqual(state["btc_direction_signal_window"]["direction"], "neutral")
+
     def test_middle_to_late_does_not_reopen_or_extend_five_hour_window(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         existing = {"direction": "bullish",
