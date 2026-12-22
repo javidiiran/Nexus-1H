@@ -71,6 +71,10 @@ def make_context(assets, direction="bullish", stage="early"):
         "generated_at":"test", "schema_version":"test.engine1",
         "btc":{
             "last_closed_1h_candle_ms":stamp,
+            "hourly_fatigue_guard": {
+                "status": "healthy", "score": 0, "blocked": False,
+                "evidence_group_count": 0,
+            },
             "timeframes":{"1h":{"status":"ok","direction":direction,"trend_lifecycle_stage":stage}},
             "regime_analysis":{"status":"ok","timeframes":{"1h":{
                 "status":"ok","direction":direction,"stage":stage,
@@ -105,6 +109,26 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertEqual(gate["timeframe"],"1h")
         self.assertEqual(gate["direction"],"bearish")
         self.assertTrue(gate["active"])
+
+    def test_btc_directional_fatigue_blocks_market_discovery(self):
+        context = make_context({}, "bullish")
+        context["btc"]["hourly_fatigue_guard"] = {
+            "status": "blocked", "score": 65, "blocked": True,
+            "evidence_group_count": 2,
+        }
+        gate = TrendIntelligenceEngine._btc_gate(context)
+        self.assertFalse(gate["active"])
+        self.assertEqual(gate["direction"], "bullish")
+        self.assertIn("btc_1h_directional_fatigue_blocked", gate["rejection_reasons"])
+
+    def test_unknown_btc_fatigue_data_fails_closed(self):
+        context = make_context({}, "bearish")
+        context["btc"]["hourly_fatigue_guard"] = {
+            "status": "unknown", "score": None, "blocked": False,
+        }
+        gate = TrendIntelligenceEngine._btc_gate(context)
+        self.assertFalse(gate["active"])
+        self.assertIn("btc_1h_fatigue_data_unavailable", gate["rejection_reasons"])
 
     def test_daily_btc_direction_does_not_override_hourly_permission(self):
         context=make_context({"PF_TESTUSD":make_asset("bearish")}, "bearish")
