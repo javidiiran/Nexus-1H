@@ -145,98 +145,6 @@ def parse_time(value: str | None) -> datetime | None:
         return None
 
 
-BTC_DIRECTION_WINDOW_SECONDS = 5 * 60 * 60
-
-
-def _btc_direction_window_status(
-    state: dict[str, Any] | None, now: datetime | None = None,
-) -> dict[str, Any]:
-    """Allow final signals only during five hours after a BTC 1H direction flip or new-trend start."""
-    now = now or utc_now()
-    record = (state or {}).get("btc_direction_signal_window") or {}
-    direction = str(record.get("direction") or "").strip().lower()
-    started = parse_time(record.get("started_at"))
-    expires = parse_time(record.get("expires_at"))
-    if started is not None:
-        configured_expiry = started + timedelta(seconds=BTC_DIRECTION_WINDOW_SECONDS)
-        if expires is None or expires < configured_expiry:
-            expires = configured_expiry
-    if started is None or expires is None or direction not in ("bullish", "bearish"):
-        return {
-            "active": False, "direction": direction or None,
-            "started_at": record.get("started_at"), "expires_at": record.get("expires_at"),
-            "remaining_seconds": 0, "reason": "no_reported_direction_change_window",
-        }
-    remaining = max(0, int((expires - now).total_seconds()))
-    active = started <= now < expires
-    return {
-        "active": active, "direction": direction,
-        "started_at": started.isoformat(), "expires_at": expires.isoformat(),
-        "remaining_seconds": remaining,
-        "reason": "five_hour_direction_window_open" if active else "five_hour_direction_window_expired",
-    }
-
-
-def _btc_signal_window_gate(
-    window_state: dict[str, Any] | None,
-    override: dict[str, Any] | None,
-    expected_direction: str,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Apply the normal five-hour gate or a time-limited manual two-hour bypass.
-
-    A lifecycle window that starts after the manual override was activated is a
-    genuine new BTC trend. It takes precedence and keeps its normal five-hour
-    lifetime even after the manual override expires.
-    """
-    checked_at = now or utc_now()
-    window = _btc_direction_window_status(window_state, checked_at)
-    record = override if isinstance(override, dict) else {}
-    activated_at = parse_time(record.get("activated_at"))
-    expires_at = parse_time(record.get("expires_at"))
-    if activated_at is None or expires_at is None or not (activated_at <= checked_at < expires_at):
-        return window
-    if record.get("cancelled_at"):
-        return window
-    lifecycle = (window_state or {}).get("btc_direction_signal_window") or {}
-    lifecycle_started = parse_time(lifecycle.get("started_at"))
-    baseline_started = parse_time(record.get("activation_window_started_at"))
-    current_direction = str(
-        (window_state or {}).get("btc_hourly_direction") or lifecycle.get("direction") or ""
-    ).strip().lower()
-    baseline_direction = str(record.get("activation_btc_direction") or "").strip().lower()
-    window_changed = (
-        lifecycle_started is not None
-        and (baseline_started is None or lifecycle_started != baseline_started)
-    )
-    direction_reversed = (
-        baseline_direction in ("bullish", "bearish")
-        and current_direction in ("bullish", "bearish")
-        and current_direction != baseline_direction
-    )
-    if window_changed or direction_reversed:
-        return {
-            **window,
-            "manual_override_cancelled": True,
-            "cancel_reason": (
-                "new_five_hour_window_started" if window_changed
-                else "btc_direction_reversed"
-            ),
-        }
-    direction = str(expected_direction or "").strip().lower()
-    if direction not in ("bullish", "bearish") or current_direction != direction:
-        return window
-    return {
-        **window,
-        "active": True,
-        "direction": direction,
-        "remaining_seconds": max(0, int((expires_at - checked_at).total_seconds())),
-        "reason": "manual_two_hour_closed_window_override",
-        "manual_override": True,
-        "manual_override_expires_at": expires_at.isoformat(),
-    }
-
-
 def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     try:
         item = trigger or {}
@@ -605,7 +513,7 @@ def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
 
 def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, Any],
                                       token: str, repository: str) -> bool:
-    """Report BTC direction/stage transitions and open the five-hour signal window on a new trend start."""
+    """Report BTC 1H direction and stage transitions; never time-limit signal scanning."""
     btc = context.get("btc") or {}
     profile = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if profile.get("status") != "ok":
@@ -636,6 +544,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
         state[direction_key] = direction
         if current_stage_key:
             state[stage_key] = current_stage_key
+        state.pop("btc_direction_signal_window", None)
         return False
     if direction_changed or stage_changed:
         dot = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "🟡"
@@ -646,47 +555,14 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
         if direction_changed:
             lines.append(f"تغییر جهت: {direction_map.get(previous_direction, 'نامشخص')} ← {direction_map[direction]}")
             if stage_fa:
-                # This is the classifier's current stage, not necessarily the
-                # beginning of the newly detected direction.
                 lines.append(f"مرحله فعلی روند جدید: {stage_fa}")
+            if direction in ("bullish", "bearish"):
+                lines.append("اسکن و بررسی سیگنال‌ها از این پس فقط در جهت روند معتبر یک‌ساعته BTC انجام می‌شود.")
+            else:
+                lines.append("با خنثی شدن جهت BTC، انتخاب ارز و صدور سیگنال متوقف می‌شود.")
         elif stage_changed:
             previous_stage = str(previous_stage_key).split(":", 1)[-1]
             lines.append(f"تغییر مرحله روند {direction_map[direction]}: {stage_map.get(previous_stage, 'نامشخص')} ← {stage_fa}")
-        previous_stage = str(previous_stage_key).split(":", 1)[-1].strip().lower() if previous_stage_key else None
-        early_stages = {"early", "developing", "transition"}
-        entered_early_stage = (
-            direction in ("bullish", "bearish")
-            and stage_raw in early_stages
-            and previous_stage not in early_stages
-        )
-        direction_flip = (
-            direction_changed
-            and previous_direction in ("bullish", "bearish")
-            and direction in ("bullish", "bearish")
-        )
-        open_signal_window = direction_flip or entered_early_stage
-        if open_signal_window:
-            window_start = utc_now()
-            window_end = window_start + timedelta(seconds=BTC_DIRECTION_WINDOW_SECONDS)
-            trigger = "reported_btc_1h_direction_flip" if direction_flip else "reported_btc_1h_new_trend_start"
-            state["btc_direction_signal_window"] = {
-                "direction": direction, "stage": stage_raw,
-                "started_at": window_start.isoformat(),
-                "expires_at": window_end.isoformat(),
-                "trigger": trigger,
-                "previous_direction": previous_direction,
-                "previous_stage": previous_stage,
-            }
-            lines.append("مهلت صدور سیگنال فقط پنج ساعت از زمان شروع روند جدید BTC باز است؛ فهرست تا زمان وجود روند مشخص صعودی/نزولی به‌روزرسانی می‌شود.")
-        elif direction_changed and direction not in ("bullish", "bearish"):
-            state["btc_direction_signal_window"] = {
-                "direction": direction, "started_at": None, "expires_at": None,
-                "trigger": "btc_direction_became_neutral",
-            }
-            lines.append("با خنثی شدن جهت BTC، تشکیل فهرست و صدور سیگنال متوقف می‌شود.")
-        elif stage_changed:
-            lines.append("تغییر مرحله به میانه/انتهای روند، پنجره پنج‌ساعته را تمدید یا دوباره فعال نمی‌کند.")
-        lines.append("فهرست با وجود روند مشخص BTC به‌روزرسانی می‌شود؛ صدور سیگنال علاوه بر هم‌جهتی، به پنجره پنج‌ساعته شروع روند وابسته است.")
         try:
             if not send_telegram("\n".join(lines), include_menu=False):
                 return False
@@ -698,6 +574,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
         state[stage_key] = current_stage_key
     elif direction == "neutral":
         state[stage_key] = None
+    state.pop("btc_direction_signal_window", None)
     return True
 
 
@@ -761,6 +638,7 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
 def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
+    state.pop("btc_direction_signal_window", None)
     previous_btc_direction = state.get("btc_direction_gate_accepted")
     context = MarketIntelligenceEngine().run(previous_btc_direction=previous_btc_direction)
     context["handoff_metadata"] = {
@@ -786,7 +664,6 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     })
     save_json(ENGINE1_STATE_PATH, state, token, repository,
               "Persist independent NEXUS BTC 1H lifecycle report state")
-    context["btc_direction_window"] = _btc_direction_window_status(state)
     save_json(
         ENGINE1_PATH, context, token, repository,
         "Publish latest independent NEXUS Engine 1 market snapshot and BTC direction window",
@@ -1170,25 +1047,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         raw_result = TrendIntelligenceEngine().run(context)
         raw_result["futures_fallback"] = fallback
 
-    direction_window = _btc_direction_window_status({
-        "btc_direction_signal_window": context.get("btc_direction_window")
-    })
-    live_btc_direction = str(((raw_result.get("btc_gate") or {}).get("direction") or "")).lower()
-    if direction_window["active"] and direction_window.get("direction") != live_btc_direction:
-        direction_window.update({
-            "active": False, "remaining_seconds": 0,
-            "reason": "btc_direction_does_not_match_reported_window",
-        })
-    # The five-hour lifecycle window controls final signal issuance only.
-    # Engine 2 discovery remains available whenever BTC has a valid directional 1H regime.
-    raw_result["btc_gate"] = {
-        **(raw_result.get("btc_gate") or {}),
-        "direction_window": direction_window,
-    }
-    raw_result["selection_diagnostics"] = {
-        **(raw_result.get("selection_diagnostics") or {}),
-        "direction_window": direction_window,
-    }
     previous, _ = load_json(ENGINE2_PATH, token, repository, default={})
     previous = previous if isinstance(previous, dict) else {}
     engine3_state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
@@ -1505,7 +1363,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         },
         "force_reselect": force_reselect,
         "btc_hourly_direction": hourly_direction,
-        "btc_direction_window": direction_window,
         "market_context": {
             "btc": context.get("btc") or {},
             "assets": {
@@ -2047,7 +1904,9 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         if now_ms - int(closed_1h[-1].get("time") or 0) > 2 * 3600 * 1000:
             return {"allowed": False, "reason": "btc_1h_data_stale", "checked_at": checked_at}
         from .btc_regime import analyze_btc_market_regime
-        regime = analyze_btc_market_regime(closed_1h, closed_4h)
+        regime = analyze_btc_market_regime(
+            closed_1h, closed_4h, previous_accepted_direction=direction
+        )
         hourly = (regime.get("timeframes") or {}).get("1h") or {}
         btc_direction = hourly.get("direction", "unknown")
         stage = hourly.get("stage", "unknown")
@@ -2139,37 +1998,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         return
     handoff_btc_direction = str(document.get("btc_hourly_direction") or
                                 (document.get("btc_gate") or {}).get("direction") or "").lower()
-    direction_window = _btc_direction_window_status({
-        "btc_direction_signal_window": document.get("btc_direction_window"),
-        "btc_hourly_direction": handoff_btc_direction,
-    })
-    if direction_window["active"] and direction_window.get("direction") != handoff_btc_direction:
-        direction_window.update({
-            "active": False, "remaining_seconds": 0,
-            "reason": "btc_direction_does_not_match_reported_window",
-        })
-    # Keep Engine 2 candidates and provisional plans visible after the
-    # five-hour window expires. The window is checked only immediately before
-    # final signal issuance below; BTC 1H directional permission remains separate.
     handoff_candidate_count = len(candidates)
     signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
-    signal_window_override = state.get("signal_window_override") or {}
-    signal_window_override = signal_window_override if isinstance(signal_window_override, dict) else {}
+    state.pop("signal_window_override", None)
     previous_state_document = json.loads(json.dumps(state))
-    if signal_window_override and not signal_window_override.get("cancelled_at"):
-        invalidation = _btc_signal_window_gate(
-            {
-                "btc_direction_signal_window": document.get("btc_direction_window"),
-                "btc_hourly_direction": handoff_btc_direction,
-            },
-            signal_window_override,
-            str(handoff_btc_direction or "").strip().lower(),
-        )
-        if invalidation.get("manual_override_cancelled"):
-            signal_window_override["cancelled_at"] = utc_now().isoformat()
-            signal_window_override["cancel_reason"] = invalidation.get("cancel_reason")
     resolved = state.get("resolved_candidates") or {}
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
@@ -2246,7 +2080,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "candidate_windows": candidate_windows,
-            "signal_window_override": signal_window_override,
         }
         _save_engine3_state_if_changed(
             empty_state, previous_state_document, token, repository,
@@ -2386,7 +2219,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     current_state_document = {
         "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved, "candidate_windows": candidate_windows,
-        "signal_window_override": signal_window_override,
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
@@ -2530,23 +2362,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # The three technical confirmations are complete. BTC 1H direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
-        latest_window = _btc_signal_window_gate(
-            {
-                "btc_direction_signal_window": document.get("btc_direction_window"),
-                "btc_hourly_direction": handoff_btc_direction,
-            },
-            signal_window_override,
-            direction,
-        )
-        if not latest_window["active"] or latest_window.get("direction") != direction:
+        if direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "btc_five_hour_direction_window_closed"
-            plan["plan_status"] = "five_hour_btc_direction_window_closed"
+            plan["signal_gate_status"] = "btc_1h_direction_mismatch"
+            plan["plan_status"] = "waiting_for_btc_1h_direction_alignment"
             plan["entry_setup_confirmed"] = False
-            plan["btc_direction_window"] = latest_window
-            plan["reason"] = ("پنجره عادی پنج‌ساعته بسته است؛ مجوز موقت دوساعته نیز فعال نیست." if not latest_window.get("manual_override") else "جهت پنجره BTC با نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.")
+            plan["reason"] = "جهت نامزد با روند معتبر یک‌ساعته BTC هم‌جهت نیست؛ صدور سیگنال متوقف شد."
             continue
-        plan["btc_direction_window"] = latest_window
         btc_check = _btc_final_signal_gate(planner.client, direction)
         plan["btc_final_check"] = btc_check
         if not btc_check.get("allowed"):
@@ -2583,16 +2405,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["plan_status"] = "three_technical_confirmations_and_btc_1h_alignment"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
-        signal_window = document.get("btc_direction_window") or {}
         signal_issued_at = utc_now()
-        signal_window_started_at = parse_time(signal_window.get("started_at"))
-        signal_window_elapsed_seconds = (
-            max(0, int((signal_issued_at - signal_window_started_at).total_seconds()))
-            if signal_window_started_at is not None else None
-        )
-        plan["btc_direction_current"] = signal_window.get("direction") or handoff_btc_direction
-        plan["btc_direction_previous"] = signal_window.get("previous_direction")
-        plan["btc_signal_window_elapsed_seconds"] = signal_window_elapsed_seconds
+        plan["btc_direction_current"] = handoff_btc_direction
         plan["btc_signal_window_started_at"] = signal_window.get("started_at")
         event = {
             "signal_id": signal_id,
@@ -2611,10 +2425,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {},
             "signal_at": signal_issued_at.isoformat(),
             "signal_at_tehran": signal_issued_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
-            "btc_direction_current": signal_window.get("direction") or handoff_btc_direction,
-            "btc_direction_previous": signal_window.get("previous_direction"),
-            "btc_signal_window_elapsed_seconds": signal_window_elapsed_seconds,
-            "btc_signal_window_started_at": signal_window.get("started_at"),
+            "btc_direction_current": handoff_btc_direction,
             "live_price": live_price,
             "entry_price": geometry.get("entry_price") or live_price,
             "entry_zone": plan.get("entry_zone"),
