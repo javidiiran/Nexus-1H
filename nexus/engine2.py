@@ -741,10 +741,18 @@ class TrendIntelligenceEngine:
         direction = str(hourly.get("direction") or "unknown").lower()
         stage = str(hourly.get("stage") or hourly.get("trend_lifecycle_stage") or "unknown").lower()
         reasons = []
+        fatigue = btc.get("hourly_fatigue_guard") or {
+            "status": "unknown", "score": None, "blocked": False,
+            "reason": "btc_hourly_fatigue_data_missing",
+        }
         if hourly.get("status") != "ok":
             reasons.append("btc_1h_data_unavailable")
         if direction not in ("bullish", "bearish"):
             reasons.append("btc_1h_has_no_directional_trend")
+        if fatigue.get("status") == "unknown":
+            reasons.append("btc_1h_fatigue_data_unavailable")
+        elif fatigue.get("blocked"):
+            reasons.append("btc_1h_directional_fatigue_blocked")
         stamp = _number(hourly.get("last_closed_candle_time") or btc.get("last_closed_1h_candle_ms"))
         if stamp is not None and stamp < 10_000_000_000:
             stamp *= 1000
@@ -761,6 +769,7 @@ class TrendIntelligenceEngine:
             "stage": stage, "stage_fa": stage_fa, "timeframe": "1h",
             "last_closed_candle_time": stamp, "rejection_reasons": reasons,
             "confidence": _number(hourly.get("confidence")),
+            "hourly_fatigue_guard": fatigue,
         }
 
     def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
@@ -849,7 +858,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. A candidate is eligible only when its current price is strictly inside a valid 1H support box for BUY or resistance box for SELL; being a top daily mover never overrides this hard location gate. The asset's own 1H and 4H directions must also match BTC 1H, and the directional fatigue/data gates must pass. Unknown fatigue data fails closed. A closed 1H turn (price action, RSI, MACD histogram, CMF) contributes to the overall score, not admission. Engine 3 revalidates fatigue before entry. After all hard gates, ranking uses aligned 24h return first and overall score second.",
+                "policy": "BTC 1H direction is the sole permitted direction. A candidate is eligible only when its current price is strictly inside a valid 1H support box for BUY or resistance box for SELL; being a top daily mover never overrides this hard location gate. The asset's own 1H and 4H directions must also match BTC 1H, and the directional fatigue/data gates must pass. Unknown fatigue data fails closed. BTC 1H directional fatigue and each asset's own 1H directional fatigue are independent hard admission gates; unknown fatigue data fails closed. Engine 3 revalidates both BTC and asset fatigue before entry. After all hard gates, ranking uses aligned 24h return first and overall score second.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
