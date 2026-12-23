@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "150129673287-7d46e1b56490",
+  "sent_at": "2026-12-23T15:01:29.673270+00:00",
+  "source": "independent_runner",
+  "kind": "text",
+  "text": "🟢 ₿ NEXUS FUTURES | گزارش مستقل تغییر روند بیت‌کوین (1H)\nجهت فعلی BTC: صعودی\nتغییر مرحله روند صعودی: ادامه ← شروع / انتقال",
+  "caption": "",
+  "telegram_message_id": 23255,
+  "telegram_date": 1798038089,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
